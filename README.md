@@ -1,10 +1,12 @@
 # GitCrab
 
-Review changes, stage files, and commit in the VS Code sidebar. Explore branches in the commit graph or follow a single file through renames.
+Review changes and stage files in the VS Code sidebar. Let Copilot, Claude Code, or Codex draft your commit message, then review it before committing. Explore branches in the commit graph or follow a single file through renames.
 
-![GitCrab stages a test alongside forecast.ts, commits both files, and leaves README.md unstaged.](docs/marketplace/gitcrab.gif)
+![Choose Codex in GitCrab, click the sparkle button to generate a commit message, then review the draft and commit the two staged files.](docs/marketplace/gitcrab.gif)
 
 [Get started](#installation) · [12-second demo (MP4)](https://raw.githubusercontent.com/lkzcover/gitcrab/main/docs/marketplace/gitcrab.mp4) · [Report an issue](https://github.com/lkzcover/gitcrab/issues)
+
+_This demo uses a sample project and a simulated agent response._
 
 ## Explore the commit graph
 
