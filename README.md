@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="media/gitcrab-readme.png" alt="GitCrab logo" width="280">
+</p>
+
 # GitCrab
 
 Review changes, stage files, and commit from a Git sidebar in VS Code. Open the commit graph to compare branches, trace a file through renames, or see who last changed a line.

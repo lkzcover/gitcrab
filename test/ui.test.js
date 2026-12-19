@@ -37,12 +37,24 @@ test('sidebar controls, selection, graph and diff actions', async t => {
   await page.setViewportSize({width:295,height:720})
   await page.goto('https://gitcrab.test/changes.html')
   assert.equal((await last()).type,'ready')
-  await t.test('sidebar, moved views and graph toolbar use the same GitCrab mark', async () => {
-    const { viewsContainers, views, commands } = require('../package.json').contributes
+  await t.test('activity bar uses the crab mark and graph views share the Git graph mark', async () => {
+    const manifest = require('../package.json')
+    const { viewsContainers, views, commands } = manifest.contributes
     const graph = commands.find(c => c.command === 'gitcrab.graph').icon
     const shape = await page.locator('[data-icon="graph"] path').getAttribute('d')
-    for (const file of [viewsContainers.activitybar.find(v => v.id === 'gitcrab').icon,
-      viewsContainers.panel.find(v => v.id === 'gitcrabGraph').icon,
+    const activityBarIcon = viewsContainers.activitybar.find(v => v.id === 'gitcrab').icon
+    const crab = fs.readFileSync(path.resolve(__dirname, '..', activityBarIcon), 'utf8')
+    assert.ok(crab.includes('class="light" fill="#000000"'))
+    assert.ok(crab.includes('class="dark" fill="#ffffff"'))
+    assert.ok(crab.includes('prefers-color-scheme:dark'))
+    assert.equal(manifest.icon, 'media/gitcrab-extension.png')
+    const extensionIcon = fs.readFileSync(path.resolve(__dirname, '..', manifest.icon))
+    assert.equal(extensionIcon.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    const iconWidth = extensionIcon.readUInt32BE(16)
+    assert.ok(iconWidth >= 128)
+    assert.equal(iconWidth, extensionIcon.readUInt32BE(20))
+    assert.ok(fs.readFileSync(path.resolve(__dirname, '..', 'README.md'), 'utf8').includes('media/gitcrab.png'))
+    for (const file of [viewsContainers.panel.find(v => v.id === 'gitcrabGraph').icon,
       views.gitcrab[0].icon, views.gitcrabGraph[0].icon, graph.light, graph.dark]) {
       const svg = fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8')
       assert.ok(svg.includes('d="' + shape + '"'), file)

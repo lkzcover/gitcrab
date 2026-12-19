@@ -4,6 +4,7 @@ node_modules/
 /dist/
 /out/
 *.vsix
+/local
 
 # Test runs and UI previews
 .vscode-test/

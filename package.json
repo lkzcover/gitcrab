@@ -1,10 +1,10 @@
 {
   "name":"gitcrab",
   "displayName":"GitCrab",
-  "icon":"media/gitcrab.png",
+  "icon":"media/gitcrab-extension.png",
   "description":"Stage, review and commit changes, switch branches and explore your Git history.",
   "publisher":"lkzcover",
-  "version":"0.1.0",
+  "version":"0.1.1",
   "private":true,
   "license":"MIT",
   "repository":{"type":"git","url":"https://github.com/lkzcover/gitcrab.git"},
@@ -36,7 +36,7 @@
       }
     },
     "viewsContainers":{
-      "activitybar":[{"id":"gitcrab","title":"GitCrab","icon":"media/gitcrab-graph.svg"}],
+      "activitybar":[{"id":"gitcrab","title":"GitCrab","icon":"media/gitcrab.svg"}],
       "panel":[{"id":"gitcrabGraph","title":"Commit Graph","icon":"media/gitcrab-graph.svg"}]
     },
     "views":{
