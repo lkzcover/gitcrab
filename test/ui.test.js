@@ -6,6 +6,16 @@ const path = require('node:path')
 const fixture = require('./fixture')
 const { reader } = require('../src/git')
 
+test('Marketplace previews referenced by the README are present', () => {
+  const root = path.resolve(__dirname, '..')
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8')
+  for (const name of ['gitcrab.gif', 'gitcrab.mp4', 'commit-graph.png', 'file-history.png']) {
+    const file = 'docs/marketplace/' + name
+    assert.ok(readme.includes(file + ')'), file)
+    assert.ok(fs.statSync(path.join(root, file)).size > 0, file)
+  }
+})
+
 test('sidebar controls, selection, graph and diff actions', async t => {
   const browser = await chromium.launch()
   t.after(()=>browser.close())
@@ -47,13 +57,13 @@ test('sidebar controls, selection, graph and diff actions', async t => {
     assert.ok(crab.includes('class="light" fill="#000000"'))
     assert.ok(crab.includes('class="dark" fill="#ffffff"'))
     assert.ok(crab.includes('prefers-color-scheme:dark'))
-    assert.equal(manifest.icon, 'media/gitcrab-extension.png')
+    assert.equal(manifest.icon, 'media/gitcrab.png')
     const extensionIcon = fs.readFileSync(path.resolve(__dirname, '..', manifest.icon))
     assert.equal(extensionIcon.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    assert.ok(extensionIcon.length <= 1024 * 1024, 'Marketplace icon must not exceed 1024 KB')
     const iconWidth = extensionIcon.readUInt32BE(16)
     assert.ok(iconWidth >= 128)
     assert.equal(iconWidth, extensionIcon.readUInt32BE(20))
-    assert.ok(fs.readFileSync(path.resolve(__dirname, '..', 'README.md'), 'utf8').includes('media/gitcrab.png'))
     for (const file of [viewsContainers.panel.find(v => v.id === 'gitcrabGraph').icon,
       views.gitcrab[0].icon, views.gitcrabGraph[0].icon, graph.light, graph.dark]) {
       const svg = fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8')

@@ -1,14 +1,31 @@
-<p align="center">
-  <img src="media/gitcrab-readme.png" alt="GitCrab logo" width="280">
-</p>
-
 # GitCrab
 
-Review changes, stage files, and commit from a Git sidebar in VS Code. Open the commit graph to compare branches, trace a file through renames, or see who last changed a line.
+Review changes, stage files, and commit in the VS Code sidebar. Explore branches in the commit graph or follow a single file through renames.
 
-GitCrab requires VS Code 1.100 or later, Git on your system, the built-in Git extension enabled, and a trusted workspace.
+![GitCrab stages a test alongside forecast.ts, commits both files, and leaves README.md unstaged.](docs/marketplace/gitcrab.gif)
+
+[Get started](#installation) · [12-second demo (MP4)](https://raw.githubusercontent.com/lkzcover/gitcrab/main/docs/marketplace/gitcrab.mp4) · [Report an issue](https://github.com/lkzcover/gitcrab/issues)
+
+## Explore the commit graph
+
+Click a recent commit or **Commit graph** in the sidebar. Follow the colored lines to see where branches split and merge. Select a commit to see its author, message, and changed files. Click a file to open its diff against the commit’s first parent.
+
+![Dark theme showing the hourly forecast branch, its merge into main, and the five files changed by the selected commit.](docs/marketplace/commit-graph.png)
+
+The graph opens next to **Terminal**. Drag the **Commit Graph** tab to move it, or run **GitCrab: Commit Graph** to focus it again. Search the loaded commits by message, author, SHA, or ref name. GitCrab loads 150 commits at a time.
+
+## Trace a file through renames
+
+Right-click a file and choose **GitCrab: File History**. The editor opens a tab with the file’s history on the current branch. To compare two revisions, click **Select for comparison** on the first commit, then select the second.
+
+![Light theme showing the history of forecast.ts, its earlier name weather.ts, and a comparison between v1.2 and main.](docs/marketplace/file-history.png)
+
+- **Compare branches.** Click **Compare** to see the difference between a branch tip and `HEAD`, including changes on both sides since the branches diverged.
+- **Check a single line.** Run **GitCrab: Toggle Line Blame** to see who last changed the line under your cursor in a saved file. Run it again to hide the annotation.
 
 ## Installation
+
+GitCrab requires VS Code 1.100 or later, Git on your system, the built-in Git extension enabled, and a trusted workspace.
 
 In **Extensions**, search for `@id:lkzcover.gitcrab` and click **Install**. To install a local package, choose **Extensions → … → Install from VSIX…**.
 
@@ -55,14 +72,9 @@ Click the current branch name to switch branches or **+** to create and switch t
 - **In another worktree** means the branch is already checked out elsewhere. GitCrab shows the path. Click **Open in New Window** to open that folder in VS Code. You can compare the branch with `HEAD` without switching.
 - **Missing worktree** means Git considers a worktree record stale. Run `git worktree list` and `git worktree prune --dry-run --verbose` in the selected repository. If every worktree listed for removal is permanently gone, run `git worktree prune` and select the branch again. If you moved a folder or disconnected a drive, restore access to the worktree first.
 
-## History and comparisons
+## Privacy
 
-- **Explore the commit graph.** Click a recent commit or **Commit graph** to open the graph in the bottom panel next to **Terminal**. Drag the **Commit Graph** tab to move it. Run **GitCrab: Commit Graph** to focus it again. The graph loads 150 commits at a time. Search loaded commits by message, author, SHA, or ref name. Click refresh to reload the history.
-- **Compare revisions.** Select a commit and click a file on the right to compare it with its version in the commit’s first parent. To compare two commits, click **Select for comparison** on the first and select the second. Click **Compare** to compare the selected branch tip with `HEAD`. The diff includes changes on both sides since the branches diverged.
-- **View file history.** Right-click a file and choose **GitCrab: File History**. A separate editor tab shows the file’s history on the current branch, following renames. The pane on the right lists every file changed in the selected commit.
-- **Show line blame.** Run **GitCrab: Toggle Line Blame** to see the author and commit for the line under the cursor in a saved file. This feature is off by default.
-
-GitCrab runs locally, requires no GitCrab account, and sends no telemetry. Remote operations and hooks use your Git configuration. To disable GitCrab, open **Extensions**, find **GitCrab**, and select **Disable**.
+GitCrab runs locally, requires no GitCrab account, and sends no telemetry. Remote operations and hooks use your Git configuration. If you generate a commit message, your prompt and changes may be sent to the selected service. To disable GitCrab, open **Extensions**, find **GitCrab**, and select **Disable**.
 
 ## Development
 
