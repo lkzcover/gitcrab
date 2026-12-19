@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{source}}; script-src 'nonce-{{nonce}}'">
+<link rel="stylesheet" href="{{media}}/style.css">
+<title>GitCrab</title></head>
+<body class="sidebar">
+<div id="empty" class="empty">Looking for repositories…</div>
+<main hidden>
+<header>
+<div class="repo line"><span data-icon="repo"></span><select id="repos" aria-label="Repository"></select></div>
+<div class="line branch">
+<button class="flex" id="branch" data-action="branch" title="Switch branch"><span data-icon="branch"></span><strong></strong><span data-icon="down"></span></button>
+<button data-icon="plus" data-action="create" title="Create branch"></button>
+<button data-icon="compare" data-action="compare" title="Compare branch with HEAD"></button>
+</div>
+<div class="line tools">
+<button data-action="fetch"><span data-icon="refresh"></span>Fetch</button>
+<button data-action="pull"><span data-icon="pull"></span>Pull <b id="behind"></b></button>
+<button data-action="push"><span data-icon="push"></span>Push <b id="ahead"></b></button>
+</div>
+</header>
+<section class="compose">
+<div class="message-box">
+<textarea id="message" rows="3" placeholder="Commit message" aria-label="Commit message"></textarea>
+<div class="generator">
+<button id="generate" data-action="generate" data-icon="sparkle" title="Generate Commit Message"></button>
+<button id="agent" data-action="agent" data-icon="down" title="Choose Commit Message Agent"></button>
+</div>
+</div>
+<button id="commit" class="primary" data-action="commit"><span data-icon="check"></span><span id="commitLabel">Commit staged</span><kbd>⌘ ↵</kbd></button>
+</section>
+<section id="files"></section>
+<details open class="history"><summary>Recent commits</summary><div id="recent"></div>
+<button data-action="graph" class="wide"><span data-icon="graph"></span>Commit graph<span data-icon="right"></span></button>
+</details>
+</main>
+<script nonce="{{nonce}}" src="{{media}}/ui.js"></script>
+<script nonce="{{nonce}}" src="{{media}}/changes.js"></script>
+</body></html>

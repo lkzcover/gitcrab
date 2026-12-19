@@ -1,0 +1,78 @@
+# GitCrab
+
+Review changes, stage files, and commit from a Git sidebar in VS Code. Open the commit graph to compare branches, trace a file through renames, or see who last changed a line.
+
+GitCrab requires VS Code 1.100 or later, Git on your system, the built-in Git extension enabled, and a trusted workspace.
+
+## Installation
+
+In **Extensions**, search for `@id:lkzcover.gitcrab` and click **Install**. To install a local package, choose **Extensions → … → Install from VSIX…**.
+
+If you used an earlier build under a different extension ID, disable it to avoid duplicate views. Copy any custom commit prompt to `gitcrab.commitMessagePrompt` and update your keybindings to use the `gitcrab.` command prefix.
+
+## Review and commit changes
+
+Click the GitCrab icon in the Activity Bar or run **GitCrab: Open Changes** from the Command Palette (**⌘⇧P** on macOS or **Ctrl+Shift+P** on Windows and Linux). Use the dropdown at the top to select a repository, including a nested one.
+
+1. **Review a file.** Click its name to open a diff. **Changes** compares the index with your working tree. **Staged** compares `HEAD` with the index. If you edit a file after staging it, the file appears in both groups. To open the file itself, hover over it and click the arrow.
+2. **Stage your edits.** Save the file and click **+** to stage it. Click **−** to unstage it while keeping your edits. The button in a group header applies to every file in that group. To resolve a conflict, open the file, fix the conflict, save the file, and confirm staging.
+3. **Commit.** Type a message or edit a generated draft. Click **Commit staged** or press **⌘Enter** on macOS or **Ctrl+Enter** on Windows and Linux. The commit includes only staged changes. Git hooks run as usual.
+4. **Sync with a remote.** **Fetch**, **Pull**, and **Push** use the built-in Git extension’s remote connections. You can choose a remote on your first push. GitCrab asks for confirmation before pulling or pushing.
+
+Click a folder to collapse or expand it independently in **Staged** and **Changes**. GitCrab combines nested folders with a single child and no files into one row. For example, `abc/def/1.go` and `abc/def/2.go` appear under `abc/def`.
+
+### Discard unstaged changes
+
+In **Changes**, click **↶** next to **+** to discard a file’s unstaged edits or restore a deleted file from the index. Staged changes stay intact. For an untracked file, click the trash icon to move it to the Trash. GitCrab asks for confirmation each time. Save or revert any unsaved edits in the editor first.
+
+## Generate commit messages
+
+Use the arrow next to ✨ in the commit message field to choose an agent. GitCrab defaults to **Copilot** when available and remembers your selection across repositories in the current VS Code profile. Hover over ✨ to see the selected agent. If it becomes unavailable, GitCrab prompts you to choose another.
+
+Click ✨ **Generate Commit Message** to draft a message. GitCrab asks before replacing an existing draft. **Your prompt and changes may be sent to the selected service.** Review them before generating a message.
+
+- **Copilot** uses the built-in **Source Control** command by default. With a custom prompt, GitCrab sends the diff to a Copilot model through the VS Code Language Model API. VS Code may ask for permission the first time.
+- **Claude Code** and **Codex** require `anthropic.claude-code` and `openai.chatgpt`, respectively. Sign in to the service you want to use. GitCrab runs the command-line tool bundled with the selected extension and does not use your current chat history.
+
+For Claude Code, Codex, and Copilot with a custom prompt, GitCrab sends only the staged diff when the index contains changes. Otherwise, it sends changes to tracked files and the names of untracked files. Stage a new file to include its contents. If the diff exceeds 60,000 characters, stage a smaller set of changes.
+
+### Customize the prompt
+
+Choose **Configure Commit Message Prompt…** from the arrow menu or search for `gitcrab.commitMessagePrompt` in Settings. Use **User** for all projects in your profile or **Workspace** for the current project. For example, try the following prompt.
+
+> Use Conventional Commits. Return only a subject line of up to 60 characters.
+
+VS Code saves the setting automatically. GitCrab uses it the next time you generate a message and appends the diff for you. Clear the setting to restore the default behavior.
+
+## Branches and worktrees
+
+Click the current branch name to switch branches or **+** to create and switch to a new branch. When you select a remote branch, GitCrab offers to create a local branch that tracks it.
+
+- **In another worktree** means the branch is already checked out elsewhere. GitCrab shows the path. Click **Open in New Window** to open that folder in VS Code. You can compare the branch with `HEAD` without switching.
+- **Missing worktree** means Git considers a worktree record stale. Run `git worktree list` and `git worktree prune --dry-run --verbose` in the selected repository. If every worktree listed for removal is permanently gone, run `git worktree prune` and select the branch again. If you moved a folder or disconnected a drive, restore access to the worktree first.
+
+## History and comparisons
+
+- **Explore the commit graph.** Click a recent commit or **Commit graph** to open the graph in the bottom panel next to **Terminal**. Drag the **Commit Graph** tab to move it. Run **GitCrab: Commit Graph** to focus it again. The graph loads 150 commits at a time. Search loaded commits by message, author, SHA, or ref name. Click refresh to reload the history.
+- **Compare revisions.** Select a commit and click a file on the right to compare it with its version in the commit’s first parent. To compare two commits, click **Select for comparison** on the first and select the second. Click **Compare** to compare the selected branch tip with `HEAD`. The diff includes changes on both sides since the branches diverged.
+- **View file history.** Right-click a file and choose **GitCrab: File History**. A separate editor tab shows the file’s history on the current branch, following renames. The pane on the right lists every file changed in the selected commit.
+- **Show line blame.** Run **GitCrab: Toggle Line Blame** to see the author and commit for the line under the cursor in a saved file. This feature is off by default.
+
+GitCrab runs locally, requires no GitCrab account, and sends no telemetry. Remote operations and hooks use your Git configuration. To disable GitCrab, open **Extensions**, find **GitCrab**, and select **Disable**.
+
+## Development
+
+Open the extension folder in VS Code and press **F5**. The JavaScript runs without a build step. Testing and packaging require Node.js 22.12 or later and npm.
+
+Run `make` or `make build` to build the VSIX package. If the local `vsce` executable is missing, Make runs `npm ci` to install dependencies. The package is written to `./builds/gitcrab-<version>.vsix` using the version from `package.json`.
+
+To run the tests from a fresh checkout, use the following commands.
+
+```sh
+npm ci
+npx playwright install chromium
+npm test
+sh test/host.sh
+```
+
+The last command runs the VS Code integration test on macOS. It starts a separate VS Code process with a temporary profile and a test repository. The test uses a local bare repository as the remote for push, pull, and fetch. Your working repository stays untouched.

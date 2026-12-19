@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{source}}; script-src 'nonce-{{nonce}}'">
+<link rel="stylesheet" href="{{media}}/style.css">
+<title>GitCrab</title></head>
+<body class="graph">
+<header class="line">
+<span data-icon="graph"></span><strong id="title">Commit graph</strong>
+<select id="scope" aria-label="Branch scope"><option value="all">All branches</option><option value="head">Current branch</option></select>
+<label class="search line"><span data-icon="search"></span><input id="search" type="search" placeholder="Search loaded commits" aria-label="Search by message, author, ref or SHA"></label>
+<button id="compare" title="Compare branch with HEAD"><span data-icon="compare"></span>Compare</button>
+<button id="reload" title="Refresh" data-icon="refresh"></button>
+</header>
+<div id="error" hidden role="alert"></div>
+<div class="content">
+<section class="log">
+<div class="columns"><span class="flex" id="count">Loading…</span><span class="person">Author</span><span class="time">Age</span><span class="sha">Commit</span></div>
+<div class="scroll">
+<div id="rows"></div>
+<button class="wide" id="more" hidden>Load more commits</button>
+</div>
+</section>
+<aside hidden>
+<div class="line info"><code id="hash"></code><button id="copy" title="Copy commit SHA" data-icon="copy"></button><button id="pin">Select for comparison</button></div>
+<h2 id="subject"></h2>
+<div class="line by"><b id="avatar"></b><div class="flex"><strong id="author"></strong><small id="date"></small></div></div>
+<p id="body"></p>
+<div id="base" class="line" hidden><span class="flex"></span><button id="clear" data-icon="close" title="Clear comparison"></button></div>
+<div class="heading" id="changed"></div>
+<div id="files"></div>
+</aside>
+</div>
+<script nonce="{{nonce}}" src="{{media}}/ui.js"></script>
+<script nonce="{{nonce}}" src="{{media}}/lanes.js"></script>
+<script nonce="{{nonce}}" src="{{media}}/graph.js"></script>
+</body></html>

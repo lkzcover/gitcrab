@@ -1,0 +1,129 @@
+:root {
+  --ink: var(--vscode-foreground);
+  --muted: var(--vscode-descriptionForeground);
+  --hover: var(--vscode-list-hoverBackground);
+  --line: color-mix(in srgb, var(--ink) 13%, transparent);
+  --accent: var(--vscode-textLink-foreground);
+  --green: var(--vscode-gitDecoration-addedResourceForeground, #52b795);
+  --purple: light-dark(#6948c2, #b4a2ff);
+}
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { padding:0; margin:0; color:var(--ink); font:var(--vscode-font-size) var(--vscode-font-family); user-select:none }
+body.vscode-light { color-scheme:light }
+body.vscode-dark { color-scheme:dark }
+button,input,select,textarea { font:inherit; color:inherit; background:none; border:0; min-width:0; padding:0 }
+button,select,summary { cursor:pointer }
+button,.line,.columns { display:flex; align-items:center; gap:6px }
+button { min-height:25px; border-radius:5px; padding:3px 5px; text-align:left; white-space:nowrap }
+button:hover:not(:disabled),summary:hover { background:var(--hover) }
+button:disabled { cursor:default; opacity:.52 }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline:1px solid var(--vscode-focusBorder); outline-offset:-1px }
+button>span, strong, small, .flex { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
+.flex { flex:1 }
+svg { flex-shrink:0; display:block }
+select { background:var(--vscode-dropdown-background); color:var(--vscode-dropdown-foreground); border-radius:4px; padding:4px 6px; text-overflow:ellipsis }
+small,.empty,.time,.person { color:var(--muted); font-size:.92em }
+.empty { display:block; padding:18px 12px; text-align:center; overflow-wrap:anywhere }
+.sidebar { color:var(--vscode-sideBar-foreground, var(--ink)); background:var(--vscode-sideBar-background) }
+.sidebar header { padding:5px 11px 10px; border-bottom:1px solid var(--line) }
+.repo { padding:0 4px; color:var(--muted) }
+.repo select { background:transparent; color:inherit; flex:1; padding-left:0 }
+.repo option { background:var(--vscode-dropdown-background); color:var(--ink) }
+.branch { margin:4px 0 9px; gap:2px }
+#branch { color:var(--purple) }
+#branch strong { font-weight:600 }
+.tools { border:1px solid var(--line); border-radius:6px; gap:0 }
+.tools button { justify-content:center; flex:1; font-size:.94em; height:29px; gap:4px }
+.tools button+button { border-left:1px solid var(--line); border-radius:0 }
+.tools b { color:var(--accent) }
+.tools b:empty { display:none }
+.compose { padding:12px }
+.message-box { position:relative }
+.message-box textarea { padding-right:56px }
+.generator { display:flex; position:absolute; top:5px; right:9px; color:var(--accent) }
+.generator button { padding-inline:3px }
+#agent { padding-inline:1px; color:var(--muted) }
+#generate[aria-busy="true"] svg { animation:spin 1.2s linear infinite }
+@keyframes spin { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion:reduce) { #generate[aria-busy="true"] svg { animation:none } }
+textarea { display:block; resize:vertical; min-height:46px; width:100%; padding:8px; line-height:1.45; background:var(--vscode-input-background); color:var(--vscode-input-foreground); border:1px solid var(--line); border-radius:6px }
+textarea::placeholder,input::placeholder { color:var(--vscode-input-placeholderForeground) }
+.primary { margin-top:7px; width:100%; justify-content:center; background:var(--vscode-button-background); color:var(--vscode-button-foreground); font-weight:600; min-height:29px }
+button.primary:hover:not(:disabled) { background:var(--vscode-button-hoverBackground) }
+kbd { font:inherit; font-size:.85em; opacity:.8; margin-left:4px }
+.heading,summary { text-transform:uppercase; letter-spacing:.07em; font-weight:650; font-size:11px; padding:7px 12px; border-top:1px solid var(--line); color:var(--muted) }
+.line.heading { padding:2px 7px 2px 4px }
+.heading .flex { font:inherit; text-transform:inherit; letter-spacing:inherit }
+.badge { border-radius:9px; padding:1px 6px; background:color-mix(in srgb,var(--ink) 9%, transparent) }
+button[aria-expanded="false"] > svg:first-child { transform:rotate(-90deg) }
+.folder { width:100%; padding-inline:12px 7px; gap:5px; min-height:28px }
+.folder svg { color:var(--muted) }
+.children { margin-left:clamp(0px, 100% - 150px, 14px); box-shadow:inset 1px 0 var(--line) }
+#files > div > .children { margin-left:20px }
+.change { gap:0; padding:0 7px 0 10px }
+.change:hover { background:var(--hover) }
+.file { gap:8px; min-height:28px }
+.file small { flex:1 }
+.status { font:600 12px var(--vscode-editor-font-family); color:var(--vscode-gitDecoration-modifiedResourceForeground); width:12px; text-align:center }
+.sA,.s\? { color:var(--green) }
+.sD,.sU { color:var(--vscode-errorForeground) }
+.sR { color:var(--purple) }
+.change button:not(.file) { color:var(--muted); flex-shrink:0 }
+.change button.discard:is(:hover,:focus-visible):not(:disabled) { color:var(--vscode-errorForeground) }
+.change:not(:hover):not(:focus-within) button:not(.file,.discard,:last-child) { display:none }
+.clean { justify-content:center; padding:6px 12px 12px; color:var(--green) }
+.history { margin-top:8px }
+summary { padding:9px 13px }
+.recent,.wide { width:100%; padding:0 15px; height:28px; gap:10px }
+.recent i { position:relative; border:2px solid var(--purple); width:8px; height:8px; border-radius:50%; flex-shrink:0 }
+.recent:first-child i { background:var(--purple) }
+.recent:not(:last-child) i::after { content:''; position:absolute; top:6px; left:1px; height:20px; width:2px; background:var(--line) }
+.wide { color:var(--accent); justify-content:center; margin:5px 0; height:32px }
+.graph { height:100vh; display:flex; flex-direction:column; background:var(--vscode-editor-background) }
+.graph header { padding:12px 15px; border-bottom:1px solid var(--line); gap:10px; flex-wrap:wrap }
+.graph header > span { color:var(--purple) }
+#title { max-width:25vw }
+.graph select { max-width:180px }
+.search { flex:1; min-width:130px; background:var(--vscode-input-background); border-radius:5px; color:var(--muted); padding:0 8px }
+.search input { flex:1; height:28px; color:var(--vscode-input-foreground) }
+.search:focus-within { outline:1px solid var(--vscode-focusBorder) }
+.search input:focus { outline:0 }
+.content { flex:1; display:flex; min-height:0 }
+.log { min-height:0; min-width:0; flex:1; display:flex; flex-direction:column }
+.scroll { overflow:auto }
+.columns { color:var(--muted); font-size:11px; letter-spacing:.06em; text-transform:uppercase; padding:0 0 0 14px; min-height:33px; border-bottom:1px solid var(--line) }
+.columns,.commit { gap:10px; padding-right:12px }
+.commit { width:100%; height:34px; border-radius:0; padding-left:0; padding-block:0 }
+.commit.selected { background:color-mix(in srgb,var(--purple) 15%,transparent); box-shadow:inset 2px 0 var(--purple) }
+.commit .line { gap:8px }
+.person { width:15%; overflow:hidden; text-overflow:ellipsis }
+.time { width:34px }
+.sha { width:70px }
+code { font:inherit; color:var(--purple) }
+.ref,#base,#pin { color:var(--purple); background:color-mix(in srgb,var(--purple) 12%,transparent); border-radius:4px; font-size:11px; padding:2px 6px }
+.ref { max-width:40%; font-weight:600 }
+aside { width:clamp(275px,29%,425px); border-left:1px solid var(--line); overflow:auto; background:var(--vscode-sideBar-background) }
+.info { margin:14px 14px 10px }
+#pin { margin-left:auto }
+h2 { font-size:1.15em; margin:12px 16px; line-height:1.4; overflow-wrap:anywhere; user-select:text }
+.by { margin:12px 16px; gap:9px }
+.by small,.by strong { display:block; line-height:1.5 }
+#avatar { border-radius:50%; padding:7px; background:color-mix(in srgb,var(--purple) 20%,transparent); color:var(--purple); font-size:12px }
+#body { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; margin:16px; line-height:1.5 }
+#base { margin:12px; font-size:12px }
+aside .file { width:100%; padding-inline:14px }
+#error { padding:10px 16px; color:var(--vscode-errorForeground) }
+@media(max-width:980px) { .person { display:none } }
+@media(max-height:420px) {
+  .graph header { padding:4px 10px; gap:7px }
+  .columns { min-height:24px }
+  .info,.by,h2,#body,#base { margin:6px 10px }
+  .graph .heading { padding:5px 10px }
+  aside .file { padding-inline:8px; min-height:24px }
+  .by small,.by strong { line-height:1.25 }
+  h2 { font-size:1.03em }
+}
+@media(max-width:800px) { .sha { display:none } }
+@media(max-width:610px) { .content { flex-direction:column } aside { width:100%; max-height:42vh; border-top:1px solid var(--line) } }
+@media(max-width:245px) { kbd,.tools svg { display:none } }

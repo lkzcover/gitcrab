@@ -1,0 +1,32 @@
+# Dependencies and packaged extensions
+node_modules/
+/builds/
+/dist/
+/out/
+*.vsix
+
+# Test runs and UI previews
+.vscode-test/
+coverage/
+playwright-report/
+test-results/
+/sidebar.png
+/graph.png
+
+# Local settings and credentials
+.gitconfig
+.git-credentials
+.gitlocal
+.vscode/
+.idea/
+*.code-workspace
+.env
+.env.*
+!.env.example
+
+# System and temporary files
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*~
