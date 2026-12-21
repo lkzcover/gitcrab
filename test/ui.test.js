@@ -294,8 +294,23 @@ test('sidebar controls, selection, graph and diff actions', async t => {
   })
   await page.setViewportSize({width:1140,height:280})
   await page.goto('https://gitcrab.test/graph.html')
-  await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[0].hash,all:true,branch:'main'})
+  await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[0].hash,all:true,branch:'main',graphId:'current'})
   await send({type:'details',row:rows[0],files,message:rows[0].subject,token:1})
+  await t.test('native rebase context targets the right-clicked row independently of selection', async () => {
+    const menus = require('../package.json').contributes.menus
+    assert.deepEqual(menus['webview/context'].map(item => item.command), ['gitcrab.rebaseOn','gitcrab.rebaseOnWithAI'])
+    for (const item of menus['webview/context']) {
+      assert.equal(item.when, 'webviewId == gitcrab.commitGraph && webviewSection == commit')
+    }
+    await page.evaluate(() => document.addEventListener('contextmenu', event => {
+      window.context = JSON.parse(event.target.closest('[data-vscode-context]').dataset.vscodeContext)
+    }, { once:true }))
+    await page.locator('.commit .sha').nth(1).click({button:'right'})
+    assert.deepEqual(await page.evaluate(() => window.context), {
+      graphId:'current', hash:rows[1].hash, webviewSection:'commit', preventDefaultContextMenuItems:true
+    })
+    assert.equal(await page.locator('.selected').getAttribute('data-hash'), rows[0].hash)
+  })
   const font = selector => page.locator(selector).first().evaluate(node=>getComputedStyle(node).fontFamily)
   assert.equal(await font('.commit .sha'), await font('.commit'))
   assert.equal(await font('#hash'), await font('#subject'))
@@ -314,5 +329,7 @@ test('sidebar controls, selection, graph and diff actions', async t => {
   await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[2].hash,all:true,reset:true})
   assert.equal(await page.inputValue('#search'),'')
   assert.equal(await page.locator('.selected').getAttribute('data-hash'), rows[2].hash)
+  await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[0].hash,file:'timeline.js'})
+  assert.equal(await page.locator('[data-vscode-context]').count(), 0)
   assert.deepEqual(errors,[])
 })

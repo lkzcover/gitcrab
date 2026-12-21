@@ -6,6 +6,7 @@ const { reader, workingSet } = require('./git')
 const { branchItems, deleteLocal } = require('./branches')
 const pullAll = require('./pull')
 const { availableAgents, commitPrompt, directDiffLimit, summarizeDiff, runAgent } = require('./agents')
+const { rebase } = require('./rebase')
 const { Uri, window, workspace, commands } = vscode
 
 async function discardChange(repo, entry, ui = vscode) {
@@ -344,16 +345,17 @@ async function activate(context) {
     await repo.push(target, 'refs/heads/' + head.name + ':refs/heads/' + dest, !head.upstream)
   }
 
-  async function chooseAgent() {
+  async function chooseAgent(conflicts = false) {
     const agents = availableAgents(vscode.extensions)
+    if (conflicts && !agents.length) throw Error('Enable GitHub Copilot, Claude Code or Codex to resolve conflicts.')
     const items = agents.map(agent => ({
       label: agent.label, description: agent.id === selectedAgent() ? 'Current' : '',
-      detail: agent.binary ? 'Send the Git diff to the bundled CLI' : 'Use GitHub Copilot in VS Code',
+      detail: agent.binary ? 'Use the bundled CLI' : 'Use GitHub Copilot in VS Code',
       agent
     }))
-    items.push({ label: '$(settings-gear) Configure Commit Message Prompt…', alwaysShow: true })
+    if (!conflicts) items.push({ label: '$(settings-gear) Configure Commit Message Prompt…', alwaysShow: true })
     const pick = await window.showQuickPick(items, {
-      title: 'GitCrab · Commit message agent',
+      title: conflicts ? 'GitCrab · Resolve rebase conflicts' : 'GitCrab · Commit message agent',
       placeHolder: agents.length ? 'Choose an agent for this VS Code profile' : 'Enable GitHub Copilot, Claude Code or Codex to generate messages'
     })
     if (!pick) return
@@ -448,6 +450,18 @@ async function activate(context) {
     sidebar?.webview.postMessage({ type: 'generated', root: id(repo), previous, text })
   }
 
+  async function exclusive(type, run) {
+    if (busy) return
+    busy = type
+    sidebar?.webview.postMessage({ type: 'busy', generating: type === 'generate' })
+    try {
+      return await run()
+    } finally {
+      busy = undefined
+      refresh()
+    }
+  }
+
   async function action(repo, message) {
     const { type, file, group } = message
     const files = workingSet(repo)
@@ -460,10 +474,7 @@ async function activate(context) {
       return group === 'staged' ? diff(repo, entry, 'HEAD', '', 'HEAD → Index') :
         diff(repo, entry, '', null, 'Index → Working tree')
     }
-    if (busy) return
-    busy = type
-    sidebar?.webview.postMessage({ type: 'busy', generating: type === 'generate' })
-    try {
+    return exclusive(type, async () => {
       if (type === 'agent') return await chooseAgent()
       if (type === 'switchBranch' || type === 'deleteBranch') return await branchAction(repo, message)
       if (type === 'create' || type === 'compare') await branch(repo, type)
@@ -476,8 +487,13 @@ async function activate(context) {
       if (type === 'stage' || type === 'unstage') {
         const list = file == null ? files.filter(f => f.group === group) : entry ? [entry] : []
         if (!list.length || (type === 'unstage') !== (group === 'staged')) return
-        if (group === 'conflicts' && (!file || !await window.showWarningMessage(
-          'Mark ' + file + ' as resolved?', { modal: true }, 'Stage'))) return
+        if (group === 'conflicts') {
+          if (!file || await window.showWarningMessage('Mark ' + file + ' as resolved?', { modal: true }, 'Stage') !== 'Stage') return
+          const uri = Uri.joinPath(repo.rootUri, file)
+          if (workspace.textDocuments.some(doc => doc.isDirty && doc.uri.toString() === uri.toString()))
+            throw Error('Save your conflict resolution before staging ' + file + '.')
+          if (id(current()) !== id(repo) || message.version !== generation) throw Error('Changes refreshed. Try again.')
+        }
         const paths = list.flatMap(f => f.status === 'R' ? [f.old, f.file] : [f.file])
           .map(p => path.join(repo.rootUri.fsPath, p))
         if (type === 'stage') await repo.add(paths)
@@ -497,10 +513,7 @@ async function activate(context) {
         sidebar?.webview.postMessage({ type: 'committed', root: id(repo), text: message.text })
         window.setStatusBarMessage('$(check) Committed to ' + (repo.state.HEAD?.name || 'HEAD'), 4000)
       }
-    } finally {
-      busy = undefined
-      refresh()
-    }
+    })
   }
 
   keep(window.registerWebviewViewProvider('gitcrab.changes', {
@@ -560,7 +573,7 @@ async function activate(context) {
     const web = view.webview
     let source = repo && git(repo)
     let limit = 150, all = !file, rows = [], comparison, request = 0, selection = 0
-    let ready = false, disposed = false, head
+    let ready = false, disposed = false, head, graphId
     const failed = e => !disposed && web.postMessage({ type: 'error', text: e.message })
 
     function sync(force = false) {
@@ -603,6 +616,7 @@ async function activate(context) {
     }
     async function load(opts = {}) {
       try {
+        graphId = undefined
         const token = ++request
         selection++
         comparison = undefined
@@ -616,7 +630,8 @@ async function activate(context) {
         rows = results.slice(0, limit)
         const row = rows.find(r => r.hash === opts.hash) || rows[0]
         if (opts.base && row?.hash !== opts.hash) throw Error('History changed. Retry comparison.')
-        web.postMessage({ type: 'rows', rows, repo: name(repo), file, all, reset: opts.reset,
+        graphId = crypto.randomUUID()
+        web.postMessage({ type: 'rows', graphId, rows, repo: name(repo), file, all, reset: opts.reset,
           more: results.length > limit, hash: row?.hash, pinned: opts.baseName ? undefined : opts.base, branch: repo.state.HEAD?.name })
         if (row) await inspect(row.hash, opts.base, opts.baseName)
       } catch (e) { failed(e) }
@@ -647,8 +662,23 @@ async function activate(context) {
         }
       } catch (e) { failed(e) }
     })
+    function rebaseOn(context, withAI) {
+      const target = repo
+      const valid = () => !disposed && !file && target && id(current()) === id(target) &&
+        graphId && context?.graphId === graphId && rows.some(row => row.hash === context.hash) &&
+        head === [target.state.HEAD?.name, target.state.HEAD?.commit].join(':')
+      if (!valid()) throw Error('Graph changed. Right-click the commit again.')
+      return exclusive('rebase', async () => {
+        const agent = withAI && (availableAgents(vscode.extensions).find(a => a.id === selectedAgent()) || await chooseAgent(true))
+        if (withAI && !agent) return
+        await rebase(target, context.hash, {
+          ui: vscode, source: git(target), valid, current: () => id(current()) === id(target),
+          agent, ask: prompt => agent.id === 'copilot' ? copilotPrompt(prompt) : runAgent(agent, prompt)
+        })
+      })
+    }
     render(web, 'graph')
-    return { load, sync }
+    return { load, sync, rebaseOn }
   }
 
   const watched = new Map()
@@ -705,6 +735,14 @@ async function activate(context) {
     if (e.document === window.activeTextEditor?.document && e.contentChanges.length) updateBlame()
   }))
   updateBlame()
+
+  for (const type of ['rebaseOn', 'rebaseOnWithAI']) {
+    keep(commands.registerCommand('gitcrab.' + type, async context => {
+      try {
+        await graphView?.rebaseOn(context, type === 'rebaseOnWithAI')
+      } catch (e) { report(e) }
+    }))
+  }
 
   for (const type of ['open', 'graph', 'branch', 'create', 'compare', 'history', 'blame', 'refresh']) {
     keep(commands.registerCommand('gitcrab.' + type, async uri => {

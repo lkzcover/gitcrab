@@ -1,5 +1,5 @@
 'use strict'
-let rows = [], hash, pinned, file, selected, all
+let rows = [], hash, pinned, file, selected, all, graphId
 const send = (type, extra) => vscode.postMessage({ type, hash, base: pinned, ...extra })
 const colors = ['#9c89fa','#21b79b','#ee9462','#5b9df6','#e572ac','#c1a044']
 function draw() {
@@ -14,6 +14,9 @@ function draw() {
   found.forEach((row, i) => {
     const node = el('button', 'commit')
     node.dataset.hash = row.hash
+    if (!file) node.dataset.vscodeContext = JSON.stringify({
+      webviewSection: 'commit', graphId, hash: row.hash, preventDefaultContextMenuItems: true
+    })
     node.title = row.subject + '\n' + row.refs + '\n' + new Date(row.date).toLocaleString()
     const lane = lines[i] || { at: 0, color: 0, edges: [] }
     const chart = svg('svg', { width: width * 14 + 14, height: 34 })
@@ -67,6 +70,7 @@ window.addEventListener('message', ({data: m}) => {
   if (m.type === 'rows') {
     if (m.reset) $('#search').value = ''
     rows = m.rows
+    graphId = m.graphId
     hash = m.hash
     file = m.file
     all = m.all

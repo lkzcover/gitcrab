@@ -15,6 +15,14 @@ function reader(binary, root) {
 
   const git = (...args) => run(args)
 
+  async function checkRebase() {
+    const [prefix, dir] = (await git('rev-parse', '--show-prefix', '--absolute-git-dir')).split(/\r?\n/)
+    if (prefix || !dir) throw Error('Repository root changed. Reopen the repository before rebasing.')
+    const entries = await fs.readdir(dir)
+    if (['rebase-apply', 'rebase-merge', 'sequencer', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_START']
+      .some(entry => entries.includes(entry))) throw Error('Finish the current Git operation before rebasing.')
+  }
+
   async function worktrees() {
     const branches = new Map()
     let output
@@ -163,7 +171,7 @@ function reader(binary, root) {
     return [value('author'), new Date(Number(value('author-time')) * 1000).toLocaleDateString(),
       value('summary')].join('  ·  ')
   }
-  return { worktrees, branches, branchList, isAncestor, headSkipReason, pushCount, commitDiff, history, changes, blame }
+  return { checkRebase, worktrees, branches, branchList, isAncestor, headSkipReason, pushCount, commitDiff, history, changes, blame }
 }
 
 function workingSet(repo) {

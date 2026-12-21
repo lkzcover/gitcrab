@@ -16,6 +16,15 @@ Click a recent commit or **Commit graph** in the sidebar. Follow the colored lin
 
 The graph opens next to **Terminal**. Drag the **Commit Graph** tab to move it, or run **GitCrab: Commit Graph** to focus it again. Search the loaded commits by message, author, SHA, or ref name. GitCrab loads 150 commits at a time.
 
+### Rebase the current branch
+
+Save your edits and commit or stash your changes first. In **Commit Graph**, select **All branches**, then right-click the tip of the branch you want to build on. For example, while working on `feature`, right-click `main` to replay your work on top of `main`. If several branches point to the same commit, choose one. You can also target a commit without a branch label. Check the repository, branch and commit before confirming. Rebasing can rewrite history.
+
+- **Rebase On** runs the rebase and leaves any conflicts for you to resolve.
+- **Rebase On with AI** uses the agent selected next to ✨ in the sidebar. If Git stops for conflicts, GitCrab sends the relative file paths, conflict blocks and nearby text to that agent and applies suggested edits inside the markers. A clean rebase sends nothing to the agent.
+
+Review the edits in the opened files. Resolve remaining conflicts manually, including binary files, files over 1 MiB and requests over 60,000 characters per file. Save and stage each resolved file, then continue the rebase in **Source Control** or choose **Git: Abort Rebase**. AI assistance runs at the first stop only. It never stages files or continues the rebase.
+
 ## Trace a file through renames
 
 Right-click a file and choose **GitCrab: File History**. The editor opens a tab with the file’s history on the current branch. To compare two revisions, click **Select for comparison** on the first commit, then select the second.
