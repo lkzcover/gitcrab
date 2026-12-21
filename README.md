@@ -16,6 +16,8 @@ Click a recent commit or **Commit graph** in the sidebar. Follow the colored lin
 
 The graph opens next to **Terminal**. Drag the **Commit Graph** tab to move it, or run **GitCrab: Commit Graph** to focus it again. Search the loaded commits by message, author, SHA, or ref name. GitCrab loads 150 commits at a time.
 
+In a narrow panel, long branch labels and commit subjects end with an ellipsis. Hover over the row to read the full subject and all branch names.
+
 ### Rebase the current branch
 
 Save your edits and commit or stash your changes first. In **Commit Graph**, select **All branches**, then right-click the tip of the branch you want to build on. For example, while working on `feature`, right-click `main` to replay your work on top of `main`. If several branches point to the same commit, choose one. You can also target a commit without a branch label. Check the repository, branch and commit before confirming. Rebasing can rewrite history.

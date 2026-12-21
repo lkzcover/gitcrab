@@ -329,6 +329,27 @@ test('sidebar controls, selection, graph and diff actions', async t => {
   await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[2].hash,all:true,reset:true})
   assert.equal(await page.inputValue('#search'),'')
   assert.equal(await page.locator('.selected').getAttribute('data-hash'), rows[2].hash)
+  await t.test('long branch labels stay inside the badge and leave room for the subject', async () => {
+    const row = { ...rows[0], refs:'origin/main, origin/HEAD, main, feature/commit-graph',
+      subject:'Show agent selection and generated commit messages in the GitCrab demo' }
+    await send({type:'rows', rows:[row], repo:'gitcrab-demo', hash:row.hash, all:true})
+    await send({type:'details', row, files, message:row.subject, token:2})
+    const badge = page.locator('.commit .ref')
+    assert.ok((await page.getAttribute('.commit','title')).includes(row.refs))
+    for (const width of [830, 720, 390, 1140]) {
+      await page.setViewportSize({width, height:320})
+      const layout = await badge.evaluate(node => {
+        const style = getComputedStyle(node)
+        const subject = node.nextElementSibling.getBoundingClientRect()
+        return {
+          clipped:node.scrollWidth > node.clientWidth && style.overflowX === 'hidden' && style.textOverflow === 'ellipsis',
+          gap:subject.left - node.getBoundingClientRect().right, subjectWidth:subject.width
+        }
+      })
+      assert.ok(layout.clipped, 'Expected truncated refs at ' + width + 'px')
+      assert.ok(layout.gap > 0 && layout.subjectWidth > 0)
+    }
+  })
   await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[0].hash,file:'timeline.js'})
   assert.equal(await page.locator('[data-vscode-context]').count(), 0)
   assert.deepEqual(errors,[])

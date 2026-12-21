@@ -19,7 +19,7 @@ button { min-height:25px; border-radius:5px; padding:3px 5px; text-align:left; w
 button:hover:not(:disabled),summary:hover { background:var(--hover) }
 button:disabled { cursor:default; opacity:.52 }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline:1px solid var(--vscode-focusBorder); outline-offset:-1px }
-button>span, strong, small, .flex { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
+button>span, strong, small, .flex, .ref { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
 .flex { flex:1 }
 svg { flex-shrink:0; display:block }
 select { background:var(--vscode-dropdown-background); color:var(--vscode-dropdown-foreground); border-radius:4px; padding:4px 6px; text-overflow:ellipsis }
