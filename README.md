@@ -16,7 +16,7 @@ Click a recent commit or **Commit graph** in the sidebar. Follow the colored lin
 
 The graph opens next to **Terminal**. Drag the **Commit Graph** tab to move it, or run **GitCrab: Commit Graph** to focus it again. Search the loaded commits by message, author, SHA, or ref name. GitCrab loads 150 commits at a time.
 
-In a narrow panel, long branch labels and commit subjects end with an ellipsis. Hover over the row to read the full subject and all branch names.
+In a narrow panel, long branch labels and commit subjects end with an ellipsis. Hover over a row or focus it with Tab to see the full subject, branch names, author and date. Press Escape to dismiss the tooltip.
 
 ### Rebase the current branch
 

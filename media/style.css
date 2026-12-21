@@ -159,6 +159,17 @@ summary { padding:9px 13px }
 code { font:inherit; color:var(--purple) }
 .ref,#base,#pin { color:var(--purple); background:color-mix(in srgb,var(--purple) 12%,transparent); border-radius:4px; font-size:11px; padding:2px 6px }
 .ref { max-width:40%; font-weight:600 }
+#commitTip {
+  position:fixed; z-index:1; width:max-content; max-width:min(480px, 100vw - 12px);
+  padding:8px 10px; border-radius:5px; line-height:1.45; overflow-wrap:anywhere;
+  background:var(--vscode-editorHoverWidget-background, var(--vscode-editor-background));
+  color:var(--vscode-editorHoverWidget-foreground, var(--ink));
+  border:1px solid var(--vscode-editorHoverWidget-border, var(--line));
+  box-shadow:0 3px 10px var(--vscode-widget-shadow, #0003); pointer-events:none;
+}
+#commitTip.scrollable { overflow:auto; pointer-events:auto }
+.tip-refs { color:var(--purple); margin-top:4px }
+.tip-meta { color:var(--muted); margin-top:4px; font-size:.92em }
 aside { width:clamp(275px,29%,425px); border-left:1px solid var(--line); overflow:auto; background:var(--vscode-sideBar-background) }
 .info { margin:14px 14px 10px }
 #pin { margin-left:auto }

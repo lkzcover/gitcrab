@@ -2,7 +2,42 @@
 let rows = [], hash, pinned, file, selected, all, graphId
 const send = (type, extra) => vscode.postMessage({ type, hash, base: pinned, ...extra })
 const colors = ['#9c89fa','#21b79b','#ee9462','#5b9df6','#e572ac','#c1a044']
+const tip = $('#commitTip')
+let tipRow, tipTimer
+function hideTip() {
+  clearTimeout(tipTimer)
+  tipRow?.removeAttribute('aria-describedby')
+  tipRow = undefined
+  tip.hidden = true
+}
+function showTip(node, row, delay) {
+  hideTip()
+  tipRow = node
+  tipTimer = setTimeout(() => {
+    tip.replaceChildren(el('div', '', row.subject))
+    if (row.refs) tip.append(el('div', 'tip-refs', row.refs))
+    tip.append(el('div', 'tip-meta', row.author + ' · ' + new Date(row.date).toLocaleString()))
+    const rect = node.getBoundingClientRect()
+    const above = rect.top - 6, below = innerHeight - rect.bottom - 6
+    tip.style.maxHeight = Math.max(above, below) + 'px'
+    tip.hidden = false
+    tip.scrollTop = 0
+    const left = node.querySelector('.line').getBoundingClientRect().left
+    tip.style.left = Math.min(left, innerWidth - tip.offsetWidth - 6) + 'px'
+    tip.style.top = (tip.offsetHeight <= below || below >= above ? rect.bottom : rect.top - tip.offsetHeight) + 'px'
+    tip.classList.toggle('scrollable', tip.scrollHeight > tip.clientHeight)
+    node.setAttribute('aria-describedby', tip.id)
+  }, delay)
+}
+tip.onmouseleave = event => {
+  if (!tipRow?.contains(event.relatedTarget)) hideTip()
+}
+$('.scroll').onscroll = hideTip
+window.addEventListener('resize', hideTip)
+window.addEventListener('blur', hideTip)
+window.addEventListener('keydown', event => { if (event.key === 'Escape') hideTip() })
 function draw() {
+  hideTip()
   const q = $('#search').value.trim().toLowerCase()
   const found = rows.filter(r => !q || [r.subject,r.author,r.hash,r.refs].join(' ').toLowerCase().includes(q))
   const linear = file || q
@@ -17,7 +52,13 @@ function draw() {
     if (!file) node.dataset.vscodeContext = JSON.stringify({
       webviewSection: 'commit', graphId, hash: row.hash, preventDefaultContextMenuItems: true
     })
-    node.title = row.subject + '\n' + row.refs + '\n' + new Date(row.date).toLocaleString()
+    node.onmouseenter = () => showTip(node, row, 300)
+    node.onmouseleave = event => {
+      if (node === tipRow && !tip.contains(event.relatedTarget)) hideTip()
+    }
+    node.onfocus = () => { if (node.matches(':focus-visible')) showTip(node, row, 0) }
+    node.onblur = () => { if (node === tipRow) hideTip() }
+    node.onmousedown = hideTip
     const lane = lines[i] || { at: 0, color: 0, edges: [] }
     const chart = svg('svg', { width: width * 14 + 14, height: 34 })
     const x = pos => 14 + pos * 14
@@ -34,6 +75,7 @@ function draw() {
     node.append(chart, message, el('span', 'person', row.author), el('span', 'time', ago(row.date)),
       el('code', 'sha', row.hash.slice(0, 8)))
     node.onclick = () => {
+      hideTip()
       hash = row.hash
       $('aside').hidden = true
       if (hash === pinned) pinned = undefined
