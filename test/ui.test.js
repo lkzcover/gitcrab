@@ -76,6 +76,23 @@ test('sidebar controls, selection, graph and diff actions', async t => {
   await send(initial)
   await send({type:'recent',rows})
   assert.ok(await page.isDisabled('#commit'))
+  await t.test('Push keeps its count during refresh and ignores late results after a branch switch', async () => {
+    const badge = page.locator('[data-action=push] #ahead')
+    const pending = {...initial, checkingPush:true, ahead:0, version:2}
+    await send(pending)
+    assert.equal(await badge.textContent(), '2')
+    await send({type:'pushCount', version:2, ahead:3})
+    assert.equal(await badge.textContent(), '3')
+    await send({...pending, version:3, branch:'main'})
+    await send({type:'pushCount', version:2, ahead:4})
+    assert.ok(await badge.isHidden())
+    await send({type:'pushCount', version:3, ahead:1})
+    assert.ok(await badge.isVisible())
+    await send({...pending, version:4, branch:'main'})
+    await send({type:'pushCount', version:4, ahead:0})
+    assert.ok(await badge.isHidden())
+    await send(initial)
+  })
   await t.test('agent selection is separate from generation', async () => {
     await page.getByRole('button', { name:'Choose Commit Message Agent · Copilot' }).click()
     assert.deepEqual(await last(), { type:'agent', root, version:1 })

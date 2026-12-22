@@ -134,6 +134,10 @@ function drawFiles() {
   }
 }
 window.addEventListener('message', ({ data: m }) => {
+  if (m.type === 'pushCount') {
+    if (m.version === state.version) $('#ahead').textContent = m.ahead || ''
+    return
+  }
   if (m.type === 'busy') {
     state.busy = true
     state.generating = m.generating
@@ -157,6 +161,9 @@ window.addEventListener('message', ({ data: m }) => {
       input.value = drafts[m.root] || ''
       $('#recent').replaceChildren()
     }
+    if (!m.checkingPush || state.root !== m.root || state.branch !== m.branch) {
+      $('#ahead').textContent = m.ahead || ''
+    }
     state = m
     $('#repos').replaceChildren(...m.repos.map(r => {
       const option = new Option(r.name, r.root, false, r.root === m.root)
@@ -166,7 +173,6 @@ window.addEventListener('message', ({ data: m }) => {
     $('#repos').title = $('#repos').selectedOptions[0].title
     $('#branch strong').textContent = m.branch
     $('#branch').title = 'Switch branch · ' + m.branch
-    $('#ahead').textContent = m.ahead || ''
     $('#behind').textContent = m.behind || ''
     drawFiles()
   }

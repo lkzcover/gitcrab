@@ -3,8 +3,8 @@ const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
 const path = require('node:path')
 const fs = require('node:fs')
-const { discardChange } = require('../src/extension')
-const { workingSet } = require('../src/git')
+const { configureAuthor, discardChange } = require('../src/extension')
+const { reader, workingSet } = require('../src/git')
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms))
 exports.run = async () => {
   const ext = vscode.extensions.getExtension('lkzcover.gitcrab')
@@ -96,7 +96,26 @@ exports.run = async () => {
   await repo.revert([palette])
   assert.equal(repo.state.indexChanges.length, 1)
   assert.ok(workingSet(repo).some(f=>f.file==='palette.js' && f.status==='?'))
+  const author = { authorName: 'Sam Lee', authorEmail: 'sam@example.org' }
+  for (const [field, value] of Object.entries(author)) {
+    assert.equal(config().inspect(field).defaultValue, '')
+    await config().update(field, value, vscode.ConfigurationTarget.Global)
+  }
+  let confirmations = 0
+  const authorUI = { workspace: vscode.workspace, window: { showWarningMessage(message, options, save) {
+    assert.ok(options.modal && options.detail.includes(root.fsPath))
+    confirmations++
+    return save
+  } } }
+  const check = () => assert.equal(repo.state.indexChanges.length, 1)
+  assert.ok(await configureAuthor(repo, check, authorUI))
+  assert.ok(await configureAuthor(repo, check, authorUI))
+  assert.equal(confirmations, 1)
+  assert.equal(git('config','--local','--get-all','user.name'), author.authorName)
+  assert.equal(git('config','--local','--get-all','user.email'), author.authorEmail)
   await repo.commit('Stage only', { all:false, useEditor:false })
+  assert.equal(git('log','-1','--format=%an <%ae>', '--'), 'Sam Lee <sam@example.org>')
+  console.log('GitCrab author settings checks passed')
   assert.equal(git('show','HEAD:timeline.js'),'const count = 2')
   assert.match(git('diff','--','timeline.js'), /count = 3/)
   assert.ok(git('status','--short').includes('palette.js'))
@@ -112,6 +131,15 @@ exports.run = async () => {
   await repo.push('local','refs/heads/main:refs/heads/main',true)
   assert.equal(repo.state.HEAD.upstream.name, 'main')
   assert.equal(repo.state.HEAD.upstream.remote, 'local')
+  const source = reader(api.git.path, root.fsPath)
+  const pushCount = () => source.pushCount(repo.state.HEAD, 'local')
+  assert.equal(await pushCount(), 0)
+  await repo.add([uri.fsPath])
+  await repo.commit('Update timeline', { all:false, useEditor:false })
+  assert.equal(await pushCount(), 1)
+  await repo.push('local','refs/heads/main:refs/heads/main')
+  assert.equal(await pushCount(), 0)
+  console.log('GitCrab push count checks passed')
   await repo.fetch()
   await repo.pull()
   const refs = await repo.getRefs({pattern:'refs/remotes/'})

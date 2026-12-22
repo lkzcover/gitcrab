@@ -68,11 +68,12 @@ async function setup(t, roots, methods = {}) {
       visible: true, onDidDispose: noop, onDidChangeVisibility: noop,
       webview: { asWebviewUri: u => u, postMessage: m => messages.push(m), onDidReceiveMessage(fn) { send = fn } }
     })
-    send({ type: 'ready' })
-    return { send, messages }
+    const ready = send({ type: 'ready' })
+    return { send, messages, ready }
   }
   const sidebar = connect('gitcrab.changes')
   const graph = connect('gitcrab.commitGraph')
+  await Promise.all([sidebar.ready, graph.ready])
   const state = () => sidebar.messages.findLast(m => m.type === 'state')
   return { sidebar, graph, state, commands, vscode, watchers, refreshed, close, open, wrap, settings }
 }
@@ -120,6 +121,138 @@ test('sidebar, graph and Git actions follow the chosen root across fresh API wra
     '/a/API-2', '/b/API-2', '/z/api-10', '/repos/card-provider-paynetics', '/repos/processing-api'
   ])
   assert.equal(state().root, second)
+})
+
+test('Push follows the upstream even when VS Code reports missing or stale counts', async t => {
+  const { root, git } = fixture()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  git('remote', 'add', 'origin', '.')
+  git('update-ref', 'refs/remotes/origin/release', 'HEAD^')
+  git('branch', '--set-upstream-to=origin/release', 'main')
+  const head = { name: 'main', commit: git('rev-parse', 'HEAD'), upstream: { remote: 'origin', name: 'release' } }
+  const remotes = [{ name: 'origin' }]
+  const { sidebar, state } = await setup(t, [root], {
+    getCommit: () => ({}),
+    state: { HEAD: head, remotes }
+  })
+  function count() {
+    const { version, ahead } = state()
+    return sidebar.messages.find(m => m.type === 'pushCount' && m.version === version)?.ahead ?? ahead
+  }
+  assert.equal(count(), 3)
+  head.ahead = 0
+  await sidebar.send({ type: 'ready' })
+  assert.equal(count(), 3)
+  git('update-ref', 'refs/remotes/origin/release', 'HEAD')
+  head.ahead = 3
+  await sidebar.send({ type: 'ready' })
+  assert.equal(count(), 0)
+  git('branch', '--unset-upstream', 'main')
+  head.upstream = undefined
+  remotes.push({ name: 'other' })
+  await sidebar.send({ type: 'ready' })
+  assert.equal(state().checkingPush, false)
+  assert.equal(count(), 0)
+})
+
+test('Commit explains missing identity, preserves the draft and opens the author settings', async t => {
+  const root = '/repos/app'
+  const uri = { fsPath: root + '/app.js' }
+  const failure = Object.assign(Error('Failed to execute git'), {
+    gitCommand: 'config', exitCode: 1, stderr: '', gitErrorCode: 'NoUserNameConfigured'
+  })
+  const { sidebar, state, vscode } = await setup(t, [root], {
+    state: { indexChanges: [{ uri, originalUri: uri, status: 0 }] },
+    commit() { throw failure }
+  })
+  const commands = []
+  let message, open
+  vscode.commands.executeCommand = (...args) => commands.push(args)
+  vscode.window.showErrorMessage = (text, ...buttons) => {
+    message = text
+    assert.ok(buttons.includes('Show Git Output'))
+    if (open) return buttons[0]
+  }
+  const commit = () => sidebar.send({ type: 'commit', root: state().root, version: state().version, text: 'Edit app' })
+  await commit()
+  assert.match(message, /user\.name/)
+  assert.deepEqual(commands, [])
+  failure.gitErrorCode = 'NoUserEmailConfigured'
+  open = true
+  await commit()
+  assert.match(message, /user\.email/)
+  assert.deepEqual(commands, [['workbench.action.openSettings', '@ext:lkzcover.gitcrab author']])
+  Object.assign(failure, { gitErrorCode: undefined, gitCommand: '-c', stdout: 'private hook output' })
+  await commit()
+  assert.match(message, /commit.*exit code 1/i)
+  assert.deepEqual(commands.at(-1), ['git.showOutput'])
+  assert.doesNotMatch(message, /private hook output/)
+  failure.stderr = 'error: signing failed'
+  await commit()
+  assert.match(message, /signing failed/)
+  assert.equal(state().busy, false)
+  assert.ok(!sidebar.messages.some(m => m.type === 'committed'))
+})
+
+test('Commit applies confirmed author settings only to the selected repository', async t => {
+  const root = '/repos/app'
+  const uri = { fsPath: root + '/app.js' }
+  const local = new Map()
+  const commits = []
+  const { sidebar, state, vscode } = await setup(t, ['/repos/other', root], {
+    state: { indexChanges: [{ uri, originalUri: uri, status: 0 }] },
+    getConfig(key) { return local.get(key) || '' },
+    getGlobalConfig() { return '' },
+    setConfig(key, value) {
+      assert.equal(this.rootUri.fsPath, root)
+      assert.ok(!local.has(key))
+      local.set(key, value)
+    },
+    unsetConfig(key) { local.delete(key) },
+    commit(text, options) { commits.push({ text, options, author: Object.fromEntries(local) }) }
+  })
+  await sidebar.send({ type: 'select', root: 'file://' + root })
+  const values = { authorName: ' Alex Chen ', authorEmail: 'alex@example.org' }
+  vscode.workspace.getConfiguration = (section, resource) => {
+    assert.equal(resource.fsPath, root)
+    return { get: key => values[key] }
+  }
+  vscode.window.setStatusBarMessage = () => {}
+  let choice, prompts = 0
+  vscode.window.showWarningMessage = (message, options, save) => {
+    prompts++
+    assert.ok(options.modal && options.detail.includes(root))
+    assert.ok(options.detail.includes('user.email = ' + values.authorEmail))
+    if (choice === 'save') return save
+  }
+  const commit = () => sidebar.send({ type: 'commit', root: state().root, version: state().version, text: 'Edit app' })
+  await commit()
+  assert.equal(local.size, 0)
+  assert.equal(commits.length, 0)
+  choice = 'save'
+  await commit()
+  assert.deepEqual(commits[0], { text: 'Edit app', options: { all: false, useEditor: false },
+    author: { 'user.name': 'Alex Chen', 'user.email': 'alex@example.org' } })
+  await commit()
+  assert.equal(prompts, 2)
+  values.authorName = ''
+  values.authorEmail = 'new@example.org'
+  await commit()
+  assert.deepEqual(commits[2].author, { 'user.name': 'Alex Chen', 'user.email': 'new@example.org' })
+  values.authorEmail = 'alternative@example.org'
+  vscode.window.showWarningMessage = (message, options, save, skip) => skip
+  await commit()
+  assert.deepEqual(commits[3].author, commits[2].author)
+  vscode.window.showWarningMessage = async (message, options, save) => {
+    await sidebar.send({ type: 'ready' })
+    return save
+  }
+  const errors = []
+  vscode.window.showErrorMessage = message => errors.push(message)
+  await commit()
+  assert.match(errors[0], /Check staged changes/)
+  assert.equal(commits.length, 4)
+  assert.equal(local.get('user.email'), 'new@example.org')
 })
 
 test('branch switching checks live and missing worktrees of the selected nested repository', async t => {

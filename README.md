@@ -40,9 +40,23 @@ Click the GitCrab icon in the Activity Bar or run **GitCrab: Open Changes** from
 1. **Review a file.** Click its name to open a diff. **Changes** compares the index with your working tree. **Staged** compares `HEAD` with the index. If you edit a file after staging it, the file appears in both groups. To open the file itself, hover over it and click the arrow.
 2. **Stage your edits.** Save the file and click **+** to stage it. Click **−** to unstage it while keeping your edits. The button in a group header applies to every file in that group. To resolve a conflict, open the file, fix the conflict, save the file, and confirm staging.
 3. **Commit.** Type a message or edit a generated draft. Click **Commit staged** or press **⌘Enter** on macOS or **Ctrl+Enter** on Windows and Linux. The commit includes only staged changes. Git hooks run as usual.
-4. **Sync with a remote.** **Fetch**, **Pull**, and **Push** use the built-in Git extension’s remote connections. You can choose a remote on your first push. GitCrab asks for confirmation before pulling or pushing.
+4. **Sync with a remote.** The number next to **Push** shows how many commits your branch is ahead of its upstream. Use **Fetch** to update the local copy of the remote branches. GitCrab asks for confirmation before pulling or pushing.
+
+Before the first push, if there’s one remote, GitCrab compares your branch with the remote branch of the same name. For a new branch, it counts commits missing from all branches on that remote. If you have multiple remotes, choose one when you push. The count stays hidden until the destination is known or if there’s nothing to push.
 
 Click a folder to collapse or expand it independently in **Staged** and **Changes**. GitCrab combines nested folders with a single child and no files into one row. For example, `abc/def/1.go` and `abc/def/2.go` appear under `abc/def`.
+
+### Set your commit author
+
+If Git is missing your name or email, click **Open Author Settings** in the error notification. Your commit message stays in the sidebar. You can also open VS Code Settings and search for `@ext:lkzcover.gitcrab author`.
+
+1. Enter **Author Name** (`gitcrab.authorName`) and **Author Email** (`gitcrab.authorEmail`) on this machine. Leave either field blank to keep Git’s value.
+2. Click **Commit staged**. If a value differs, review the repository path and the proposed settings.
+3. Choose **Save and Commit** to save the values as `user.name` and `user.email` in that repository. **Use Current Git Settings** skips the changes for this commit.
+
+Saved values also apply to other Git clients in the same repository. Clearing the fields in VS Code leaves previously saved Git settings in place. GitCrab never changes your global Git configuration.
+
+For other Git errors, click **Show Git Output** in the notification or run **Git: Show Git Output** from the Command Palette to inspect the failed command.
 
 ### Discard unstaged changes
 

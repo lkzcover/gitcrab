@@ -4,7 +4,7 @@
   "icon":"media/gitcrab.png",
   "description":"Stage, review and commit changes, switch branches and explore your Git history.",
   "publisher":"lkzcover",
-  "version":"0.1.3",
+  "version":"0.1.4",
   "private":true,
   "license":"MIT",
   "repository":{"type":"git","url":"https://github.com/lkzcover/gitcrab.git"},
@@ -26,6 +26,18 @@
     "configuration":{
       "title":"GitCrab",
       "properties":{
+        "gitcrab.authorName":{
+          "type":"string",
+          "scope":"machine",
+          "default":"",
+          "description":"Commit author name (user.name). When this differs from Git, Commit staged asks to save it in the selected repository. Leave blank to keep the Git setting."
+        },
+        "gitcrab.authorEmail":{
+          "type":"string",
+          "scope":"machine",
+          "default":"",
+          "description":"Commit author email (user.email). When this differs from Git, Commit staged asks to save it in the selected repository. Leave blank to keep the Git setting."
+        },
         "gitcrab.commitMessagePrompt":{
           "type":"string",
           "default":"",

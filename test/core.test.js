@@ -17,6 +17,20 @@ test('custom instructions replace the default style and keep the diff separate',
   assert.ok(message.endsWith('\n\n' + diff))
 })
 
+test('first push counts unpublished commits or compares with the same branch on the target remote', async t => {
+  const { root, git } = fixture()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const source = reader('git', root)
+  const head = { name: 'main' }
+  git('update-ref', 'refs/remotes/other/main', 'HEAD')
+  git('update-ref', 'refs/remotes/origin/base', 'HEAD^')
+  assert.equal(await source.pushCount(head, 'origin'), 3)
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD^2')
+  assert.equal(await source.pushCount(head, 'origin'), 2)
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+  assert.equal(await source.pushCount(head, 'origin'), 0)
+})
+
 test('commit diff excludes unstaged edits and untracked content', async t => {
   const { root, git, write } = fixture()
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))

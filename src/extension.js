@@ -48,6 +48,51 @@ async function discardChange(repo, entry, ui = vscode) {
   }
 }
 
+async function configureAuthor(repo, check, ui = vscode) {
+  const config = ui.workspace.getConfiguration('gitcrab', repo.rootUri)
+  const changes = []
+  for (const [field, key] of [['authorName', 'user.name'], ['authorEmail', 'user.email']]) {
+    const setting = config.get(field)
+    const value = typeof setting === 'string' ? setting.trim() : ''
+    if (!value) continue
+    if (/[<>\r\n\0]/.test(value) || (field === 'authorEmail' && !/^[^@\s]+@[^@\s]+$/.test(value)))
+      throw Error('Check gitcrab.' + field + ' in Settings. Enter a valid ' + key + ' without angle brackets.')
+    const local = await repo.getConfig(key)
+    const current = local || await repo.getGlobalConfig(key)
+    if (value !== current) changes.push({ key, value, local })
+  }
+  if (!changes.length) return true
+
+  check()
+  const save = 'Save and Commit'
+  const skip = 'Use Current Git Settings'
+  const detail = [repo.rootUri.fsPath, '', ...changes.map(({ key, value }) => key + ' = ' + value),
+    '', 'These settings will also apply to future commits from other Git clients in this repository.']
+  const choice = await ui.window.showWarningMessage('Save Git author settings for this repository?', {
+    modal: true, detail: detail.join('\n')
+  }, save, skip)
+  if (choice !== save) return choice === skip
+
+  for (const { key, value, local } of changes) {
+    const failed = Error('Could not save ' + key + '. Check the repository’s Git configuration and try again.')
+    if (await repo.getConfig(key) !== local) throw failed
+    check()
+    // vscode.git uses git config --add. Remove an old local value to avoid duplicates.
+    if (local) {
+      await repo.unsetConfig(key)
+      if (await repo.getConfig(key)) throw failed
+    }
+    try {
+      await repo.setConfig(key, value)
+      if (await repo.getConfig(key) !== value) throw failed
+    } catch (error) {
+      if (local && !await repo.getConfig(key)) await repo.setConfig(key, local)
+      throw error
+    }
+  }
+  return true
+}
+
 async function activate(context) {
   const api = (await vscode.extensions.getExtension('vscode.git').activate()).getAPI(1)
   const keep = item => context.subscriptions.push(item)
@@ -57,7 +102,32 @@ async function activate(context) {
   const active = () => window.activeTextEditor?.document.uri
   const name = repo => path.basename(repo.rootUri.fsPath)
   const repoOrder = new Intl.Collator(undefined, { sensitivity: 'accent', numeric: true })
-  const report = error => window.showErrorMessage('GitCrab · ' + (error.stderr || error.message || String(error)).trim().slice(0, 1800))
+
+  async function report(error, action) {
+    const { gitErrorCode, gitCommand, exitCode } = error
+    let message = String(error.stderr || '').trim() || error.message || String(error)
+    const generic = /^Failed to execute git$/i.test(message)
+    if (gitErrorCode === 'NoUserNameConfigured' || gitErrorCode === 'NoUserEmailConfigured') {
+      const field = gitErrorCode === 'NoUserNameConfigured' ? 'Author Name (user.name)' : 'Author Email (user.email)'
+      const settings = 'Open Author Settings'
+      const choice = await window.showErrorMessage('GitCrab · Commit failed because ' + field +
+        ' is missing. Set your name and email, then click Commit staged again.', settings, 'Show Git Output')
+      if (choice === settings) return commands.executeCommand('workbench.action.openSettings', '@ext:lkzcover.gitcrab author')
+      if (choice === 'Show Git Output') return commands.executeCommand('git.showOutput')
+      return
+    }
+    if (generic) {
+      const command = action === 'commit' ? 'commit' : gitCommand
+      const label = /^[a-z][a-z-]*$/.test(command || '') ? 'git ' + command : 'Git'
+      const reason = [gitErrorCode, Number.isInteger(exitCode) && 'exit code ' + exitCode].filter(Boolean)
+      message = label + ' failed' + (reason.length ? ' (' + reason.join(', ') + ')' : '') + '. Check Git Output for details.'
+    }
+    const text = 'GitCrab · ' + message.trim().slice(0, 1800)
+    if (!gitErrorCode && !gitCommand && !generic) return window.showErrorMessage(text)
+    const show = 'Show Git Output'
+    if (await window.showErrorMessage(text, show) === show) await commands.executeCommand('git.showOutput')
+  }
+
   let selectedRoot, sidebar, busy, generation = 0, timer
   const histories = new Map()
   let graphView, pendingGraph
@@ -93,6 +163,10 @@ async function activate(context) {
     return fallback
   }
 
+  function pushRemote(head, remotes) {
+    return head?.upstream?.remote || (remotes.length === 1 ? remotes[0].name : undefined)
+  }
+
   async function refresh() {
     const repos = api.repositories
     const repo = current(repos)
@@ -100,22 +174,31 @@ async function activate(context) {
     const version = ++generation
     if (!sidebar?.visible) return
     const head = repo?.state.HEAD
+    const remotes = repo?.state.remotes || []
+    const target = pushRemote(head, remotes)
+    const checkingPush = !!(head?.commit && head.name && target && remotes.length)
     const files = repo ? workingSet(repo) : []
     const data = { type: 'state', version, root: id(repo), busy: !!busy, generating: busy === 'generate', files,
       agent: availableAgents(vscode.extensions).find(a => a.id === selectedAgent())?.label,
       repos: repos.map(r => ({ root: id(r), name: name(r), path: r.rootUri.fsPath }))
         .sort((a, b) => repoOrder.compare(a.name, b.name) || a.path.localeCompare(b.path)),
       branch: head?.name || head?.commit?.slice(0, 8) || 'HEAD',
-      ahead: head?.ahead || 0, behind: head?.behind || 0,
-      remote: !!repo?.state.remotes.length, upstream: !!head?.upstream }
+      checkingPush, ahead: checkingPush ? head.ahead || 0 : 0, behind: head?.behind || 0,
+      remote: !!remotes.length, upstream: !!head?.upstream }
     sidebar.webview.postMessage(data)
     if (head?.commit) {
-      try {
-        const rows = await git(repo).history(6)
-        if (version === generation) sidebar?.webview.postMessage({ type: 'recent', rows })
-      } catch (e) {
-        if (version === generation) sidebar?.webview.postMessage({ type: 'recent', error: e.message })
+      const source = git(repo)
+      const send = message => {
+        if (version === generation) sidebar?.webview.postMessage(message)
       }
+      await Promise.all([
+        source.history(6).then(
+          rows => send({ type: 'recent', rows }),
+          e => send({ type: 'recent', error: e.message })
+        ),
+        checkingPush && source.pushCount(head, target).catch(() => data.ahead)
+          .then(ahead => send({ type: 'pushCount', version, ahead }))
+      ])
     } else sidebar.webview.postMessage({ type: 'recent', rows: [] })
   }
 
@@ -192,8 +275,8 @@ async function activate(context) {
       }
       return
     }
-    const remotes = repo.state.remotes.map(r => r.name)
-    const target = head.upstream?.remote || (remotes.length === 1 ? remotes[0] : await window.showQuickPick(remotes))
+    const remotes = repo.state.remotes
+    const target = pushRemote(head, remotes) || await window.showQuickPick(remotes.map(r => r.name))
     if (!target) return
     const dest = head.upstream?.name || head.name
     if (!await window.showWarningMessage('Push ' + head.name + ' to ' + target + '/' + dest + '?',
@@ -341,10 +424,15 @@ async function activate(context) {
         else await repo.revert(paths)
       }
       if (type === 'commit') {
-        if (message.version !== generation || !repo.state.indexChanges.length || repo.state.mergeChanges.length)
-          throw Error('Check staged changes before committing.')
+        const check = () => {
+          if (id(current()) !== id(repo) || message.version !== generation ||
+            !repo.state.indexChanges.length || repo.state.mergeChanges.length)
+            throw Error('Check staged changes before committing.')
+        }
+        check()
         const text = message.text?.trim()
-        if (!text) return
+        if (!text || !await configureAuthor(repo, check)) return
+        check()
         await repo.commit(text, { all: false, useEditor: false })
         sidebar?.webview.postMessage({ type: 'committed', root: id(repo), text: message.text })
         window.setStatusBarMessage('$(check) Committed to ' + (repo.state.HEAD?.name || 'HEAD'), 4000)
@@ -367,7 +455,7 @@ async function activate(context) {
         }
         const repo = current()
         if (!repo || m.type === 'ready' || m.root !== id(repo)) return refresh()
-        return action(repo, m).catch(report)
+        return action(repo, m).catch(error => report(error, m.type))
       })
       render(view.webview, 'changes')
     }
@@ -573,8 +661,8 @@ async function activate(context) {
         const repo = current()
         if (!repo) throw Error('Open a Git repository first.')
         await action(repo, { type })
-      } catch (e) { report(e) }
+      } catch (e) { await report(e, type) }
     }))
   }
 }
-module.exports = { activate, discardChange }
+module.exports = { activate, configureAuthor, discardChange }

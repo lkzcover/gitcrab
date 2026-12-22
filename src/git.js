@@ -34,6 +34,20 @@ function reader(binary, root) {
     return branches
   }
 
+  async function pushCount(head, remote) {
+    if (head.upstream) return Number(await git('rev-list', '--count', '@{upstream}..HEAD', '--'))
+
+    // First push targets the same branch name, which may already exist on the remote.
+    const target = 'refs/remotes/' + remote + '/' + head.name
+    try {
+      await git('show-ref', '--verify', '--quiet', '--', target)
+    } catch (error) {
+      if (error.code !== 1) throw error
+      return Number(await git('rev-list', '--count', 'HEAD', '--not', '--remotes=' + remote, '--'))
+    }
+    return Number(await git('rev-list', '--count', target + '..HEAD', '--'))
+  }
+
   async function commitDiff(files) {
     const staged = files.some(f => f.group === 'staged')
     const args = ['diff', '--no-color', '--no-ext-diff', '--no-textconv']
@@ -84,7 +98,7 @@ function reader(binary, root) {
     return [value('author'), new Date(Number(value('author-time')) * 1000).toLocaleDateString(),
       value('summary')].join('  ·  ')
   }
-  return { worktrees, commitDiff, history, changes, blame }
+  return { worktrees, pushCount, commitDiff, history, changes, blame }
 }
 
 function workingSet(repo) {
