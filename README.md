@@ -57,7 +57,9 @@ Click ✨ **Generate Commit Message** to draft a message. GitCrab asks before re
 - **Copilot** uses the built-in **Source Control** command by default. With a custom prompt, GitCrab sends the diff to a Copilot model through the VS Code Language Model API. VS Code may ask for permission the first time.
 - **Claude Code** and **Codex** require `anthropic.claude-code` and `openai.chatgpt`, respectively. Sign in to the service you want to use. GitCrab runs the command-line tool bundled with the selected extension and does not use your current chat history.
 
-For Claude Code, Codex, and Copilot with a custom prompt, GitCrab sends only the staged diff when the index contains changes. Otherwise, it sends changes to tracked files and the names of untracked files. Stage a new file to include its contents. If the diff exceeds 60,000 characters, stage a smaller set of changes.
+For Claude Code, Codex, and Copilot with a custom prompt, GitCrab sends only the staged diff when the index contains changes. Otherwise, it sends changes to tracked files and the names of untracked files. Stage a new file to include its contents.
+
+For diffs over 60,000 characters, GitCrab asks the selected agent to summarize the changes in parts, then write one commit message from the summaries. Your custom prompt applies to the final message. This uses multiple requests and can take longer. You can cancel from the progress notification. If generation fails or you cancel, GitCrab keeps your existing draft.
 
 ### Customize the prompt
 
@@ -65,7 +67,7 @@ Choose **Configure Commit Message Prompt…** from the arrow menu or search for 
 
 > Use Conventional Commits. Return only a subject line of up to 60 characters.
 
-VS Code saves the setting automatically. GitCrab uses it the next time you generate a message and appends the diff for you. Clear the setting to restore the default behavior.
+VS Code saves the setting automatically. GitCrab uses it the next time you generate a message and appends the diff or summaries for you. Clear the setting to restore the default behavior.
 
 ## Branches and worktrees
 

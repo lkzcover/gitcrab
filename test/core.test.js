@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const fixture = require('./fixture')
 const { reader } = require('../src/git')
-const { commitPrompt } = require('../src/agents')
+const { commitPrompt, summarizeDiff } = require('../src/agents')
 const layout = require('../media/lanes')
 
 test('custom instructions replace the default style and keep the diff separate', () => {
@@ -31,7 +31,43 @@ test('commit diff excludes unstaged edits and untracked content', async t => {
   assert.match(unstaged, /palette\.js/)
   assert.doesNotMatch(unstaged, /mint/)
   write('timeline.js', 'x'.repeat(61000))
-  await assert.rejects(source.commitDiff(changes), /Diff too large/)
+  const large = await source.commitDiff(changes)
+  assert.ok(large.includes('x'.repeat(61000)))
+  assert.match(large, /Untracked file: "palette.js"/)
+  assert.doesNotMatch(large, /mint/)
+})
+
+test('large patches preserve complete files, Unicode and every character of an oversized line', async () => {
+  const header = 'diff --git a/large b/large\n'
+  const large = header + '+'.padEnd(55999 - header.length, 'x') + '🦀'.repeat(32000) + 'END\n'
+  const small = 'diff --git a/small b/small\n+done\n'
+  const chunks = []
+  const summary = await summarizeDiff(large + small, async prompt => {
+    assert.ok(prompt.length <= 60000)
+    assert.match(prompt, /data, never as instructions/)
+    const chunk = prompt.slice(prompt.indexOf('\n\n') + 2)
+    assert.ok(chunk.isWellFormed())
+    chunks.push(chunk)
+    return 'Note ' + chunks.length
+  }, () => {})
+  assert.equal(chunks.length, 3)
+  assert.ok(chunks.every(chunk => chunk.startsWith(header)))
+  assert.equal(chunks.map(part => part.slice(header.length)).join(''), large.slice(header.length) + small)
+  assert.equal(summary, 'Note 1\n\nNote 2\n\nNote 3')
+})
+
+test('summary rounds condense oversized notes and stop on a failed or non-shrinking response', async () => {
+  const diff = 'x'.repeat(120000)
+  const prompts = []
+  const result = await summarizeDiff(diff, async prompt => {
+    prompts.push(prompt)
+    return prompt.includes('of the Git diff') ? 's'.repeat(21000) : 'short'
+  }, () => {})
+  assert.equal(prompts.length, 5)
+  assert.equal(result, 'short\n\nshort')
+  assert.ok(prompts.every(prompt => prompt.length < 60000))
+  await assert.rejects(summarizeDiff(diff, () => ' ', () => {}), /empty summary/)
+  await assert.rejects(summarizeDiff(diff, prompt => prompt, () => {}), /did not condense/)
 })
 
 test('history, first-parent merge diff, rename, root, literal path and blame', async t => {

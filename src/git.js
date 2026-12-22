@@ -45,7 +45,6 @@ function reader(binary, root) {
       }
     }
     if (!diff) throw Error('No changes to summarize. Refresh and try again.')
-    if (diff.length > 60000) throw Error('Diff too large. Stage fewer changes to generate a message.')
     return diff
   }
 

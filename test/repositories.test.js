@@ -262,9 +262,67 @@ test('Copilot uses the latest repository prompt and returns to Source Control wh
   assert.equal(sidebar.messages.findLast(m => m.type === 'generated').text, 'Default message')
 })
 
+test('large staged diffs produce one draft and cancellation, failure or index changes keep the existing text', async t => {
+  const { root, git, write } = fixture()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const uri = { fsPath: path.join(root, 'timeline.js') }
+  const { sidebar, state, vscode } = await setup(t, [root], {
+    state: { indexChanges: [{ uri, originalUri: uri, status: 0 }] }
+  })
+  write('timeline.js', 'START' + 'x'.repeat(75000) + 'END\n')
+  git('add', '--', 'timeline.js')
+  write('timeline.js', 'private unstaged text')
+  const prompts = [], progress = [], errors = []
+  const previous = 'Keep this draft'
+  const generate = () => sidebar.send({ type:'generate', root:state().root, text:previous, version:state().version })
+  const drafts = () => sidebar.messages.filter(m => m.type === 'generated')
+  let mode = 'success'
+  vscode.workspace.getConfiguration = () => ({ get: () => 'Use Russian.' })
+  vscode.window.showWarningMessage = (message, options, replace) => replace
+  vscode.window.showErrorMessage = message => errors.push(message)
+  vscode.ProgressLocation = { Notification: 15 }
+  vscode.CancellationError = Error
+  vscode.window.withProgress = (options, run) => {
+    assert.equal(options.cancellable, true)
+    prompts.length = 0
+    return run({ report: value => progress.push(value.message) }, { isCancellationRequested: false })
+  }
+  vscode.LanguageModelChatMessage = { User: text => ({ text }) }
+  vscode.lm = { selectChatModels: () => [{ sendRequest([message], options, token) {
+    prompts.push(message.text)
+    if (mode === 'cancel') token.isCancellationRequested = true
+    if (mode === 'fail' && prompts.length === 2) throw Error('Agent unavailable')
+    if (mode === 'change' && prompts.length === 3) git('add', '--', 'timeline.js')
+    return { text: ['First note', 'Second note', 'Обновить график'].slice(prompts.length - 1, prompts.length) }
+  } }] }
+  await generate()
+  assert.equal(prompts.length, 3)
+  assert.match(prompts[0], /\+START/)
+  assert.match(prompts[1], /END/)
+  assert.doesNotMatch(prompts.join(''), /private unstaged|palette\.js|notes\.md/)
+  assert.doesNotMatch(prompts[0], /Use Russian/)
+  assert.match(prompts[2], /^Use Russian\.[\s\S]+First note\n\nSecond note$/)
+  assert.doesNotMatch(prompts[2], /START|END/)
+  assert.deepEqual(progress, ['Summarizing Git diff 1/2', 'Summarizing Git diff 2/2', 'Writing commit message'])
+  assert.deepEqual(drafts(), [{ type:'generated', root:state().root, previous, text:'Обновить график' }])
+  mode = 'cancel'
+  await generate()
+  assert.equal(prompts.length, 1)
+  assert.deepEqual(errors, [])
+  mode = 'fail'
+  await generate()
+  assert.equal(prompts.length, 2)
+  assert.match(errors.at(-1), /Agent unavailable/)
+  mode = 'change'
+  await generate()
+  assert.match(errors.at(-1), /Changes updated/)
+  assert.equal(drafts().length, 1)
+  assert.equal(state().busy, false)
+})
+
 test('agent picker remembers the provider and sends only the selected index to its bundled CLI',
   { skip: process.platform === 'win32' }, async t => {
-    const { root } = fixture()
+    const { root, git, write } = fixture()
     t.after(() => fs.rmSync(root, { recursive: true, force: true }))
     const uri = { fsPath: path.join(root, 'timeline.js') }
     const { sidebar, state, vscode, settings } = await setup(t, ['/other', root], {
@@ -280,10 +338,21 @@ test('agent picker remembers the provider and sends only the selected index to i
       fs.mkdirSync(path.dirname(binary), { recursive: true })
       fs.writeFileSync(binary, `#!/bin/sh
 input=$(cat)
+case "$input" in *"const count = 3"*|*"palette.js"*) exit 2;; esac
+case "$input" in
+  "Summarize part 1/2"*"START"*) note=first;;
+  "Summarize part 2/2"*"END"*) note=second;;
+esac
+if [ -n "$note" ]; then
+  case "$1" in
+    exec) echo "$note";;
+    --print) printf '{"result":"%s","is_error":false}' "$note";;
+  esac
+  exit 0
+fi
 case "$input" in "Пиши по-русски.
 Только заголовок."*) ;; *) exit 1;; esac
-case "$input" in *"const count = 3"*|*"palette.js"*) exit 2;; esac
-case "$input" in *"+const count = 2"*) ;; *) exit 3;; esac
+case "$input" in *"+const count = 2"*|*"first"*"second"*) ;; *) exit 3;; esac
 case "$1" in
   exec) echo "Codex draft";;
   --print) echo '{"result":"Claude draft","is_error":false}';;
@@ -293,6 +362,8 @@ esac\n`, { mode: 0o755 })
     vscode.extensions.getExtension = name =>
       ['anthropic.claude-code', 'openai.chatgpt'].includes(name) ? { extensionPath: root } : undefined
     vscode.workspace.getConfiguration = () => ({ get: () => 'Пиши по-русски.\nТолько заголовок.' })
+    vscode.ProgressLocation = { Notification: 15 }
+    vscode.window.withProgress = (options, run) => run({ report() {} }, { onCancellationRequested() {} })
     const send = type => sidebar.send({ type, root: selected, text: '', version: state().version })
     for (const [id, label, draft] of [['claude','Claude Code','Claude draft'], ['codex','Codex','Codex draft']]) {
       vscode.window.showQuickPick = items => {
@@ -302,8 +373,13 @@ esac\n`, { mode: 0o755 })
       await send('agent')
       assert.equal(settings.get('commitAgent'), id)
       assert.equal(state().agent, label)
-      await send('generate')
-      assert.equal(sidebar.messages.findLast(m => m.type === 'generated').text, draft)
+      for (const contents of ['const count = 2\n', 'START' + 'x'.repeat(65000) + 'END\n']) {
+        write('timeline.js', contents)
+        git('add', '--', 'timeline.js')
+        write('timeline.js', 'const count = 3\n')
+        await send('generate')
+        assert.equal(sidebar.messages.findLast(m => m.type === 'generated').text, draft)
+      }
     }
     fs.unlinkSync(codex)
     vscode.window.showQuickPick = items => {
@@ -311,6 +387,6 @@ esac\n`, { mode: 0o755 })
       return undefined
     }
     await send('generate')
-    assert.equal(sidebar.messages.filter(m => m.type === 'generated').length, 2)
+    assert.equal(sidebar.messages.filter(m => m.type === 'generated').length, 4)
     assert.equal(settings.get('commitAgent'), 'codex')
   })

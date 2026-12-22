@@ -3,7 +3,7 @@ const path = require('node:path')
 const fs = require('node:fs')
 const crypto = require('node:crypto')
 const { reader, workingSet } = require('./git')
-const { availableAgents, commitPrompt, runAgent } = require('./agents')
+const { availableAgents, commitPrompt, directDiffLimit, summarizeDiff, runAgent } = require('./agents')
 const { Uri, window, workspace, commands } = vscode
 
 async function discardChange(repo, entry, ui = vscode) {
@@ -244,14 +244,14 @@ async function activate(context) {
     return text
   }
 
-  async function copilotPrompt(prompt) {
+  async function copilotPrompt(prompt, token) {
     // The Source Control command does not accept a custom prompt.
     const [model] = await vscode.lm.selectChatModels({ vendor: 'copilot' })
     if (!model) throw Error('No Copilot chat model available. Check Copilot sign-in and model access.')
-    const response = await model.sendRequest([vscode.LanguageModelChatMessage.User(prompt)])
+    const response = await model.sendRequest([vscode.LanguageModelChatMessage.User(prompt)], {}, token)
     let text = ''
     for await (const part of response.text) text += part
-    if (!text.trim()) throw Error('Copilot returned an empty commit message.')
+    if (!text.trim()) throw Error('Copilot returned an empty response.')
     return text.trim()
   }
 
@@ -265,17 +265,44 @@ async function activate(context) {
     }
     if (id(current()) !== id(repo) || repo.state.mergeChanges.length) return
     const head = repo.state.HEAD
+    const active = () => id(current()) === id(repo) && !repo.state.mergeChanges.length &&
+      head?.commit === repo.state.HEAD?.commit && head?.name === repo.state.HEAD?.name
     const value = workspace.getConfiguration('gitcrab', repo.rootUri).get('commitMessagePrompt')
     const instructions = typeof value === 'string' ? value.trim() : ''
     let text
     if (agent.id === 'copilot' && !instructions) {
       text = await copilotMessage(repo)
     } else {
-      const prompt = commitPrompt(await git(repo).commitDiff(files), instructions)
-      text = agent.id === 'copilot' ? await copilotPrompt(prompt) : await runAgent(agent, prompt)
+      const source = git(repo)
+      const diff = await source.commitDiff(files)
+      const ask = (prompt, token) => agent.id === 'copilot' ? copilotPrompt(prompt, token) : runAgent(agent, prompt, token)
+      if (!active()) return
+      if (diff.length <= directDiffLimit) {
+        text = await ask(commitPrompt(diff, instructions))
+      } else {
+        text = await window.withProgress({
+          location: vscode.ProgressLocation.Notification, title: 'GitCrab · ' + agent.label, cancellable: true
+        }, async (progress, token) => {
+          const request = prompt => {
+            if (token.isCancellationRequested || !active()) throw new vscode.CancellationError()
+            return ask(prompt, token)
+          }
+          try {
+            const summary = await summarizeDiff(diff, request, message => progress.report({ message }))
+            progress.report({ message: 'Writing commit message' })
+            const draft = await request(commitPrompt(summary, instructions, true))
+            if (token.isCancellationRequested || !active()) return
+            if (diff !== await source.commitDiff(workingSet(repo)))
+              throw Error('Changes updated during generation. Generate the message again.')
+            return token.isCancellationRequested ? undefined : draft
+          } catch (error) {
+            if (!token.isCancellationRequested && active()) throw error
+          }
+        })
+      }
     }
     if (!text) return
-    if (id(current()) !== id(repo) || head?.commit !== repo.state.HEAD?.commit || head?.name !== repo.state.HEAD?.name) return
+    if (!active()) return
     sidebar?.webview.postMessage({ type: 'generated', root: id(repo), previous, text })
   }
 
