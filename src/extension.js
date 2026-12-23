@@ -3,6 +3,8 @@ const path = require('node:path')
 const fs = require('node:fs')
 const crypto = require('node:crypto')
 const { reader, workingSet } = require('./git')
+const { pickBranch } = require('./branches')
+const pullAll = require('./pull')
 const { availableAgents, commitPrompt, directDiffLimit, summarizeDiff, runAgent } = require('./agents')
 const { Uri, window, workspace, commands } = vscode
 
@@ -230,40 +232,67 @@ async function activate(context) {
       if (value) await repo.createBranch(value, true)
       return
     }
-    const [refs, remote, trees] = await Promise.all([
-      repo.getRefs({ pattern: 'refs/heads/' }),
-      repo.getRefs({ pattern: 'refs/remotes/' }),
-      action === 'branch' ? git(repo).worktrees() : new Map()
-    ])
-    const pick = await window.showQuickPick([...refs, ...remote].filter(ref =>
-      ref.name && !ref.name.endsWith('/HEAD') && ref.commit && !ref.name.startsWith('-')
-    ).map(ref => {
-      const item = { label: ref.name, ref }
-      if (ref.type === 1) return { ...item, description: 'Remote' }
-      if (ref.name === repo.state.HEAD?.name) return { ...item, description: 'Current' }
-      const tree = trees.get(ref.name)
-      if (!tree) return { ...item, description: 'Local' }
-      return { ...item, description: tree.prunable ? 'Missing worktree' : 'In another worktree', detail: tree.path }
-    }), {
-      title: name(repo), placeHolder: action === 'compare' ? 'Compare branch → HEAD' : 'Switch branch'
-    })
-    if (!pick) return
     if (action === 'compare') {
+      const [refs, remote] = await Promise.all([
+        repo.getRefs({ pattern: 'refs/heads/' }), repo.getRefs({ pattern: 'refs/remotes/' })
+      ])
+      const pick = await window.showQuickPick([...refs, ...remote].filter(ref =>
+        ref.name && !ref.name.endsWith('/HEAD') && ref.commit && !ref.name.startsWith('-')
+      ).map(ref => ({
+        label: ref.name, ref, description: ref.type === 1 ? 'Remote' : ref.name === repo.state.HEAD?.name ? 'Current' : 'Local'
+      })), { title: name(repo), placeHolder: 'Compare branch → HEAD' })
+      if (!pick) return
       const head = repo.state.HEAD?.commit
       if (!head) throw Error('No commits yet')
-      await openGraph(repo, { hash: head, base: pick.ref.commit, baseName: pick.label })
-    } else if (pick.ref.type === 1) {
-      const local = pick.label.slice((pick.ref.remote || pick.label.split('/')[0]).length + 1)
-      const value = await window.showInputBox({ title: 'Create local branch from ' + pick.label, value: local,
+      return openGraph(repo, { hash: head, base: pick.ref.commit, baseName: pick.label })
+    }
+    const check = () => {
+      if (id(current()) !== id(repo)) throw Error('Repository changed. Reopen the branch list.')
+    }
+    const pick = await pickBranch(repo, git(repo), check, vscode)
+    if (!pick) return
+    check()
+    if (pick.localName) {
+      const value = await window.showInputBox({ title: 'Create local branch from ' + pick.name, value: pick.localName,
         validateInput: s => !s.trim() || s.startsWith('-') || s !== s.trim() ? 'Invalid name' : undefined })
       if (value) {
-        await repo.createBranch(value, true, pick.label)
-        await repo.setBranchUpstream(value, pick.label)
+        check()
+        await repo.createBranch(value, true, pick.ref)
+        await repo.setBranchUpstream(value, pick.ref)
       }
-    } else await switchBranch(repo, pick.label)
+    } else await switchBranch(repo, pick.name)
+  }
+
+  async function pullBranches(repo) {
+    const confirm = 'Pull All'
+    const choice = await window.showWarningMessage('Fast-forward all local branches with a remote upstream?', {
+      modal: true, detail: repo.rootUri.fsPath + '\n\nSkip diverged branches, branches in other worktrees ' +
+        'and the current branch if it has local changes. No merges or rebases.'
+    }, confirm)
+    if (choice !== confirm) return
+    const active = () => id(current()) === id(repo)
+    const unsaved = () => workspace.textDocuments.some(doc =>
+      doc.isDirty && doc.uri.scheme === 'file' && id(api.getRepository(doc.uri)) === id(repo))
+    const results = await window.withProgress({
+      location: vscode.ProgressLocation.Notification, title: 'GitCrab · Pull All'
+    }, progress => pullAll(repo, git(repo), { active, unsaved, progress: message => progress.report({ message }) }))
+    if (active()) graphView?.sync(true)
+    const count = status => results.filter(row => row.status === status).length
+    const updated = count('Updated'), unchanged = count('Up to date'), failed = count('Failed')
+    const skipped = results.length - updated - unchanged - failed
+    const summary = 'Pull All · ' + name(repo) + ' · ' + updated + ' updated, ' + unchanged + ' up to date, ' +
+      skipped + ' skipped' + (failed ? ', ' + failed + ' failed' : '')
+    const details = 'Show Details'
+    const notification = failed ? window.showWarningMessage(summary, details) : window.showInformationMessage(summary, details)
+    notification.then(choice => {
+      if (choice === details) window.showQuickPick(results.map(row => ({
+        label: row.name, description: row.status, detail: row.detail
+      })), { title: summary, matchOnDescription: true, placeHolder: 'Filter by branch or result' })
+    })
   }
 
   async function remote(repo, action) {
+    if (action === 'pullAll') return pullBranches(repo)
     if (action === 'fetch') return repo.fetch()
     const head = repo.state.HEAD
     if (!head?.name) throw Error('Switch to a branch first')
@@ -407,7 +436,7 @@ async function activate(context) {
     try {
       if (type === 'agent') return await chooseAgent()
       if (['branch', 'create', 'compare'].includes(type)) await branch(repo, type)
-      if (['push', 'pull', 'fetch'].includes(type)) await remote(repo, type)
+      if (['push', 'pull', 'pullAll', 'fetch'].includes(type)) await remote(repo, type)
       if (['discard', 'stage', 'unstage', 'generate'].includes(type) && message.version !== generation)
         throw Error('Changes refreshed. Try again.')
       if (type === 'generate' && typeof message.text === 'string' && files.length && !repo.state.mergeChanges.length)
@@ -500,7 +529,8 @@ async function activate(context) {
     let ready = false, disposed = false, head
     const failed = e => !disposed && web.postMessage({ type: 'error', text: e.message })
 
-    function sync() {
+    function sync(force = false) {
+      if (force === true) head = undefined
       if (!ready || disposed || !view.visible || file) return
       const next = current()
       const changed = id(next) !== id(repo)

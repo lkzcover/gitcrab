@@ -1,16 +1,19 @@
 const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
+const fs = require('node:fs/promises')
 const path = require('node:path')
 const execute = promisify(execFile)
 
 function reader(binary, root) {
-  async function git(...args) {
+  async function run(args, env) {
     const result = await execute(binary, ['--no-pager', '--literal-pathspecs', ...args], {
       cwd: root, timeout: 20000, maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' }
+      env: { ...process.env, ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' }
     })
     return result.stdout
   }
+
+  const git = (...args) => run(args)
 
   async function worktrees() {
     const branches = new Map()
@@ -32,6 +35,68 @@ function reader(binary, root) {
       })
     }
     return branches
+  }
+
+  async function readBranches(refs, details) {
+    const format = '%(refname)%00%(objectname)%00%(HEAD)%00%(upstream:remotename)%00' +
+      '%(upstream:remoteref)%00%(if)%(worktreepath)%(then)1%(end)%00%(symref)' +
+      (details ? '%00%(upstream)%00%(upstream:track,nobracket)%00%(committerdate:relative)%00%(subject)' : '')
+    // The upstream tracking status contains localized words such as "ahead" and "gone".
+    const output = await run(['for-each-ref', '--format=' + format, ...refs], { LC_ALL: 'C' })
+    return output.split('\n').filter(Boolean).map(line => {
+      const [ref, commit, head, remote, upstream, checkedOut, symbolic, tracking, track, age, subject] = line.split('\0')
+      const branch = { ref, name: ref.replace(/^refs\/(heads|remotes)\//, ''), commit, current: head === '*',
+        remote, upstream, checkedOut: !!checkedOut, symbolic: !!symbolic }
+      if (details) Object.assign(branch, { tracking, track, age, subject })
+      return branch
+    })
+  }
+
+  const branches = (ref = 'refs/heads/') => readBranches([ref], false)
+  const branchList = () => readBranches(['refs/heads/', 'refs/remotes/'], true)
+
+  async function isAncestor(base, tip) {
+    try {
+      await git('merge-base', '--is-ancestor', base, tip)
+      return true
+    } catch (error) {
+      if (error.code === 1) return false
+      throw error
+    }
+  }
+
+  async function headSkipReason(branch, tip) {
+    const gitDir = (await git('rev-parse', '--absolute-git-dir')).trimEnd()
+    const markers = await fs.readdir(gitDir)
+    if (['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_START', 'rebase-merge', 'rebase-apply', 'sequencer']
+      .some(file => markers.includes(file))) return 'Git operation in progress'
+
+    // Git may overwrite ignored files during a fast-forward. Check incoming paths,
+    // including new names from renames and ignored symlinks in parent directories.
+    const added = await git('diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--diff-filter=A', '--name-only', '-z',
+      branch.commit, tip, '--')
+    const checked = new Set()
+    for (const file of added.split('\0').filter(Boolean)) {
+      let entry = root
+      for (const part of file.split('/')) {
+        entry = path.join(entry, part)
+        if (checked.has(entry)) continue
+        try {
+          const stat = await fs.lstat(entry)
+          if (!stat.isDirectory() || entry === path.join(root, file)) return 'Local file would be overwritten'
+          checked.add(entry)
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error
+          break
+        }
+      }
+    }
+    const status = await git('status', '--porcelain=v2', '--branch', '--untracked-files=normal',
+      '--ignore-submodules=none', '--')
+    const lines = status.trimEnd().split('\n')
+    if (!lines.includes('# branch.oid ' + branch.commit) || !lines.includes('# branch.head ' + branch.name))
+      return 'Branch changed'
+    if (lines.some(line => !line.startsWith('# '))) return 'Local changes'
   }
 
   async function pushCount(head, remote) {
@@ -98,7 +163,7 @@ function reader(binary, root) {
     return [value('author'), new Date(Number(value('author-time')) * 1000).toLocaleDateString(),
       value('summary')].join('  ·  ')
   }
-  return { worktrees, pushCount, commitDiff, history, changes, blame }
+  return { worktrees, branches, branchList, isAncestor, headSkipReason, pushCount, commitDiff, history, changes, blame }
 }
 
 function workingSet(repo) {

@@ -31,6 +31,25 @@ test('first push counts unpublished commits or compares with the same branch on 
   assert.equal(await source.pushCount(head, 'origin'), 0)
 })
 
+test('Pull All protects ignored files that would be overwritten even with a clean status', async t => {
+  const { root, git, write } = fixture()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  git('add', '-A')
+  git('commit', '-qm', 'Save local changes')
+  git('switch', '-qc', 'publish')
+  write('private.log', 'incoming')
+  git('add', '-f', '--', 'private.log')
+  git('commit', '-qm', 'Add log')
+  const tip = git('rev-parse', 'HEAD')
+  git('switch', '-q', 'main')
+  write('.git/info/exclude', 'private.log\n')
+  write('private.log', 'keep me')
+  assert.equal(git('status', '--porcelain'), '')
+  const source = reader('git', root)
+  const branch = (await source.branches()).find(b => b.current)
+  assert.equal(await source.headSkipReason(branch, tip), 'Local file would be overwritten')
+})
+
 test('commit diff excludes unstaged edits and untracked content', async t => {
   const { root, git, write } = fixture()
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))

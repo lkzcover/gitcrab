@@ -44,6 +44,16 @@ Click the GitCrab icon in the Activity Bar or run **GitCrab: Open Changes** from
 
 Before the first push, if there’s one remote, GitCrab compares your branch with the remote branch of the same name. For a new branch, it counts commits missing from all branches on that remote. If you have multiple remotes, choose one when you push. The count stays hidden until the destination is known or if there’s nothing to push.
 
+### Pull all local branches
+
+Click the arrow next to **Pull**, choose **Pull All**, and confirm the repository. GitCrab fetches the tracked remotes and fast-forwards local branches to their respective upstreams without switching branches, merging or rebasing. The regular **Pull** button still updates only the current branch.
+
+GitCrab skips branches that are ahead, have diverged, lack a remote upstream or are checked out in another worktree. It also skips the current branch if there are local changes, untracked files, unsaved edits, or an incoming file would overwrite an ignored file. If the built-in Git extension lacks support for safely updating the current branch, GitCrab skips it and continues with the others.
+
+The notification shows how many branches were updated, already up to date, skipped or failed. Choose **Show Details** for each branch’s result.
+
+### Browse changed files
+
 Click a folder to collapse or expand it independently in **Staged** and **Changes**. GitCrab combines nested folders with a single child and no files into one row. For example, `abc/def/1.go` and `abc/def/2.go` appear under `abc/def`.
 
 ### Set your commit author
@@ -85,7 +95,13 @@ VS Code saves the setting automatically. GitCrab uses it the next time you gener
 
 ## Branches and worktrees
 
-Click the current branch name to switch branches or **+** to create and switch to a new branch. When you select a remote branch, GitCrab offers to create a local branch that tracks it.
+Click the current branch name or run **GitCrab: Switch Branch**. Type to filter the list, then select a branch to switch. Use **+** in the sidebar to create a new branch.
+
+- **Local** shows the current branch first, then other local branches. **↑** counts commits ahead of the upstream and **↓** counts commits behind. **Unlinked** means a remote branch has the same name but is not the configured upstream.
+- **Remote only** lists remote branches without a local copy. Select one to create a local branch that tracks it.
+- **Upstream gone** lists local branches whose remote tracking reference is missing. The picker uses local Git data. Run **Git: Fetch (Prune)** to refresh remote branches and clear stale references.
+
+To delete a local branch, click the trash icon on its row and confirm. GitCrab asks again if the branch is not fully merged into `HEAD` or Git rejects a normal deletion because of unmerged commits. Force deletion can make those commits unreachable. The remote branch is kept, and the list refreshes with your filter in place. The current branch and branches reserved by other worktrees have no delete button.
 
 - **In another worktree** means the branch is already checked out elsewhere. GitCrab shows the path. Click **Open in New Window** to open that folder in VS Code. You can compare the branch with `HEAD` without switching.
 - **Missing worktree** means Git considers a worktree record stale. Run `git worktree list` and `git worktree prune --dry-run --verbose` in the selected repository. If every worktree listed for removal is permanently gone, run `git worktree prune` and select the branch again. If you moved a folder or disconnected a drive, restore access to the worktree first.

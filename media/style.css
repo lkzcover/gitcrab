@@ -33,9 +33,16 @@ small,.empty,.time,.person { color:var(--muted); font-size:.92em }
 .branch { margin:4px 0 9px; gap:2px }
 #branch { color:var(--purple) }
 #branch strong { font-weight:600 }
-.tools { border:1px solid var(--line); border-radius:6px; gap:0 }
+.tools { position:relative; border:1px solid var(--line); border-radius:6px; gap:0 }
 .tools button { justify-content:center; flex:1; font-size:.94em; height:29px; gap:4px }
-.tools button+button { border-left:1px solid var(--line); border-radius:0 }
+.tools > button:not(:first-child) { border-left:1px solid var(--line); border-radius:0 }
+#pullOptions { flex:0 0 22px; padding:0 }
+#pullOptions[aria-expanded="false"] svg { transform:none }
+#pullOptions[aria-expanded="true"] { background:var(--hover) }
+#pullMenu { position:absolute; top:calc(100% + 3px); left:50%; transform:translateX(-50%); z-index:2;
+  background:var(--vscode-menu-background,var(--vscode-sideBar-background)); color:var(--vscode-menu-foreground,var(--ink));
+  padding:3px; border:1px solid var(--line); border-radius:5px; box-shadow:0 3px 10px var(--vscode-widget-shadow,#0003) }
+#pullMenu button { width:100%; padding-inline:14px }
 .tools b { color:var(--accent) }
 .tools b:empty { display:none }
 .compose { padding:12px }
@@ -126,4 +133,4 @@ aside .file { width:100%; padding-inline:14px }
 }
 @media(max-width:800px) { .sha { display:none } }
 @media(max-width:610px) { .content { flex-direction:column } aside { width:100%; max-height:42vh; border-top:1px solid var(--line) } }
-@media(max-width:245px) { kbd,.tools svg { display:none } }
+@media(max-width:265px) { kbd,.tools span svg { display:none } }

@@ -2,6 +2,27 @@
 let state = {}, drafts = vscode.getState()?.drafts || {}
 const input = $('#message')
 const generate = $('#generate')
+const pullOptions = $('#pullOptions')
+const pullMenu = $('#pullMenu')
+const pullAll = $('[data-action=pullAll]')
+function togglePullMenu(open) {
+  pullMenu.hidden = !open
+  pullOptions.setAttribute('aria-expanded', String(open))
+  if (open) pullAll.focus()
+}
+pullOptions.onclick = () => togglePullMenu(pullMenu.hidden)
+document.addEventListener('keydown', e => {
+  if (!pullMenu.hidden && e.key === 'Escape') {
+    togglePullMenu(false)
+    pullOptions.focus()
+  }
+})
+function dismissPullMenu(e) {
+  if (!pullMenu.hidden && !pullOptions.contains(e.target) && !pullMenu.contains(e.target)) togglePullMenu(false)
+}
+document.addEventListener('pointerdown', dismissPullMenu)
+document.addEventListener('focusin', dismissPullMenu)
+window.addEventListener('blur', () => togglePullMenu(false))
 const post = (type, extra) => vscode.postMessage({ type, root: state.root, version: state.version, ...extra })
 const shortcut = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 $('kbd').textContent = shortcut + ' ↵'
@@ -25,8 +46,10 @@ function buttons() {
   for (const node of document.querySelectorAll('.tools button')) {
     node.disabled ||= !state.remote || (node.dataset.action === 'pull' && !state.upstream)
     node.title = !state.remote ? 'No remote' : node.dataset.action === 'push' && !state.upstream ?
-      'Publish branch' : node.dataset.action === 'pull' && !state.upstream ? 'No upstream' : ''
+      'Publish branch' : node.dataset.action === 'pull' && !state.upstream ? 'No upstream' :
+      node === pullOptions ? 'Pull options' : node === pullAll ? 'Fast-forward all tracking branches' : ''
   }
+  if (pullOptions.disabled) togglePullMenu(false)
 }
 function save() {
   drafts[state.root] = input.value
@@ -42,7 +65,10 @@ input.onkeydown = e => {
 }
 $('#repos').onchange = e => post('select', { root: e.target.value })
 document.querySelectorAll('[data-action]').forEach(node => {
-  node.onclick = () => post(node.dataset.action, node.id === 'commit' || node === generate ? { text: input.value } : {})
+  node.onclick = () => {
+    if (node === pullAll) togglePullMenu(false)
+    post(node.dataset.action, node.id === 'commit' || node === generate ? { text: input.value } : {})
+  }
 })
 const folded = new Set()
 function disclosure(title, content, group, path, render) {
@@ -154,6 +180,7 @@ window.addEventListener('message', ({ data: m }) => {
     vscode.setState({ drafts })
   }
   if (m.type === 'state') {
+    if (state.root !== m.root) togglePullMenu(false)
     $('main').hidden = !m.root
     $('#empty').hidden = !!m.root
     if (!m.root) { $('#empty').textContent = 'Open a folder with a Git repository.'; return }

@@ -123,6 +123,53 @@ test('sidebar, graph and Git actions follow the chosen root across fresh API wra
   assert.equal(state().root, second)
 })
 
+test('Pull All confirms once, uses each upstream and reports failures without using stale refs', async t => {
+  const { root, git } = fixture()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  for (const remote of ['source', 'offline']) git('remote', 'add', remote, '.')
+  const tip = git('rev-parse', 'HEAD')
+  for (const [name, remote, target] of [['feat/timeline', 'source', 'release'], ['gone', 'source', 'deleted'],
+    ['other', 'offline', 'branch'], ['stale', 'source', 'release']]) {
+    if (name !== 'feat/timeline') git('branch', name, 'HEAD^')
+    git('update-ref', 'refs/remotes/' + remote + '/' + target, tip)
+    git('branch', '--set-upstream-to=' + remote + '/' + target, name)
+  }
+  const calls = []
+  const { sidebar, state, vscode } = await setup(t, [root], {
+    state: { remotes: [{ name: 'source' }, { name: 'offline' }] },
+    fetch(...args) {
+      calls.push(args)
+      if (args[0] === 'offline') throw Error('Unavailable')
+      if (args[0] === 'source') git('branch', '-f', 'stale', 'HEAD^2')
+    },
+    getRemoteRefs() { return [{ name: 'release', commit: tip }] }
+  })
+  let confirm = false, summary, rows
+  vscode.ProgressLocation = { Notification: 15 }
+  vscode.window.withProgress = (options, run) => run({ report() {} })
+  vscode.window.showWarningMessage = async (text, options, button) => {
+    if (options.modal) {
+      assert.ok(options.detail.includes(root))
+      if (confirm) return button
+    } else {
+      summary = text
+      return options
+    }
+  }
+  vscode.window.showQuickPick = items => { rows = Object.fromEntries(items.map(r => [r.label, r.description])) }
+  const run = () => sidebar.send({ type: 'pullAll', root: state().root })
+  await run()
+  assert.deepEqual(calls, [])
+  confirm = true
+  await run()
+  assert.deepEqual(calls, [['source'], ['.', tip + ':refs/heads/feat/timeline'], ['offline']])
+  assert.match(summary, /1 updated, 0 up to date, 3 skipped, 1 failed/)
+  assert.equal(rows.gone, 'Upstream missing')
+  assert.equal(rows.stale, 'Branch changed')
+  assert.equal(rows.other, 'Failed')
+  assert.equal(state().busy, false)
+})
+
 test('Push follows the upstream even when VS Code reports missing or stale counts', async t => {
   const { root, git } = fixture()
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
@@ -255,6 +302,154 @@ test('Commit applies confirmed author settings only to the selected repository',
   assert.equal(local.get('user.email'), 'new@example.org')
 })
 
+function nextPicker(vscode) {
+  vscode.ThemeIcon = class { constructor(id) { this.id = id } }
+  vscode.QuickPickItemKind = { Separator: -1 }
+  return new Promise(resolve => {
+    vscode.window.createQuickPick = () => ({
+      value: '', shows: 0,
+      onDidHide(fn) { this.hide = fn },
+      onDidAccept(fn) { this.accept = fn },
+      onDidTriggerItemButton(fn) { this.trigger = fn },
+      show() { this.shows++; resolve(this) },
+      dispose() { this.disposed = true },
+      find(name) { return this.items.find(i => i.label === name) },
+      remove(item) { return this.trigger({ item, button: item.buttons[0] }) },
+      choose(item) { this.selectedItems = [item]; this.accept() }
+    })
+  })
+}
+
+test('branch picker groups tracking, unlinked, remote-only and gone branches and keeps the filter after deletion', async t => {
+  const { root, git } = fixture()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  git('remote', 'add', 'origin', '.')
+  for (const name of ['main', 'feat/timeline', 'release', 'feature/remote', 'gone']) {
+    git('update-ref', 'refs/remotes/origin/' + name, 'HEAD^')
+  }
+  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+  git('branch', '--set-upstream-to=origin/main', 'main')
+  git('branch', '--track', 'review', 'origin/release')
+  git('branch', '--track', 'old/topic', 'origin/gone')
+  git('update-ref', '-d', 'refs/remotes/origin/gone')
+  git('branch', 'scratch')
+  const calls = []
+  const { commands, vscode } = await setup(t, [root], {
+    state: { remotes: [{ name: 'origin' }] },
+    deleteBranch(name, force) {
+      calls.push([name, force])
+      git('branch', force ? '-D' : '-d', name)
+    },
+    createBranch(...args) { calls.push(args) },
+    setBranchUpstream(...args) { calls.push(args) }
+  })
+  const shown = nextPicker(vscode)
+  const done = commands['gitcrab.branch']()
+  const picker = await shown
+  assert.deepEqual(picker.items.filter(i => i.kind === -1).map(i => i.label),
+    ['Local (4)', 'Remote only (1)', 'Upstream gone (1)'])
+  assert.match(picker.items[1].description, /Current · origin · ↑3/)
+  assert.match(picker.find('review').description, /origin\/release · Synced/)
+  assert.match(picker.find('scratch').description, /Local only/)
+  assert.match(picker.find('old/topic').description, /Upstream gone/)
+  assert.match(picker.find('feat/timeline').description, /origin\/feat\/timeline · Unlinked/)
+  assert.match(picker.find('feat/timeline').detail, /Render timeline/)
+  assert.equal(picker.find('old/topic').buttons[0].iconPath.id, 'trash')
+  assert.equal(picker.find('main').buttons, undefined)
+  assert.equal(picker.find('origin/feature/remote').buttons, undefined)
+  assert.ok(picker.keepScrollPosition)
+  picker.value = 'timeline'
+  const item = picker.find('feat/timeline')
+  vscode.window.showWarningMessage = () => undefined
+  await picker.remove(item)
+  assert.deepEqual(calls, [])
+  vscode.window.showWarningMessage = (message, opts, label) => {
+    assert.match(message, /feat\/timeline/)
+    assert.ok(opts.modal && opts.detail.includes(root))
+    assert.equal(picker.enabled, false)
+    picker.hide()
+    picker.choose(picker.find('main'))
+    return label
+  }
+  await picker.remove(picker.find('feat/timeline'))
+  assert.deepEqual(calls, [['feat/timeline', false]])
+  assert.equal(picker.shows, 2)
+  assert.equal(picker.value, 'timeline')
+  assert.equal(picker.enabled, true)
+  assert.equal(picker.find('feat/timeline'), undefined)
+  assert.ok(picker.find('origin/feat/timeline'))
+  assert.ok(picker.find('Remote only (2)'))
+  vscode.window.showInputBox = opts => opts.value
+  picker.choose(picker.find('origin/feat/timeline'))
+  await done
+  assert.ok(picker.disposed)
+  assert.deepEqual(calls.slice(1), [['feat/timeline', true, 'refs/remotes/origin/feat/timeline'],
+    ['feat/timeline', 'refs/remotes/origin/feat/timeline']])
+})
+
+test('branch picker requires a second confirmation for unmerged commits and rechecks the tip', async t => {
+  const { root, git } = fixture()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const tip = git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'Unmerged')
+  git('branch', 'wip', tip)
+  const deletes = [], errors = []
+  const { commands, vscode } = await setup(t, [root], {
+    deleteBranch(...args) { deletes.push(args) }
+  })
+  vscode.window.showErrorMessage = text => errors.push(text)
+  const shown = nextPicker(vscode)
+  const done = commands['gitcrab.branch']()
+  const picker = await shown
+  const warnings = []
+  let confirm
+  vscode.window.showWarningMessage = (message, opts, label) => {
+    warnings.push(message)
+    if (label === 'Delete Local Branch') return label
+    assert.equal(label, 'Force Delete Local Branch')
+    assert.ok(opts.detail.includes(tip.slice(0, 12)))
+    return confirm?.(label)
+  }
+  await picker.remove(picker.find('wip'))
+  assert.match(warnings[1], /not fully merged into HEAD/)
+  assert.deepEqual(deletes, [])
+  confirm = label => label
+  await picker.remove(picker.find('wip'))
+  assert.deepEqual(deletes, [['wip', true]])
+  confirm = label => {
+    git('branch', '-f', 'wip', 'HEAD')
+    return label
+  }
+  await picker.remove(picker.find('wip'))
+  await done
+  assert.deepEqual(deletes, [['wip', true]])
+  assert.match(errors[0], /Branch changed/)
+  assert.ok(picker.disposed)
+})
+
+test('branch deletion stops if a worktree takes the branch or the repository closes during confirmation', async t => {
+  const { root, git } = fixture()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const roots = [root], errors = []
+  const { commands, vscode } = await setup(t, roots, { deleteBranch: assert.fail, checkout: assert.fail })
+  vscode.window.showErrorMessage = text => errors.push(text)
+  for (const name of ['linked', 'closed']) {
+    git('branch', name)
+    const shown = nextPicker(vscode)
+    const done = commands['gitcrab.branch']()
+    const picker = await shown
+    vscode.window.showWarningMessage = (message, opts, label) => {
+      if (name === 'linked') git('worktree', 'add', '-q', path.join(root, 'other'), name)
+      else roots.pop()
+      return label
+    }
+    await picker.remove(picker.find(name))
+    await done
+    assert.ok(picker.disposed)
+  }
+  assert.match(errors[0], /Branch changed or in use/)
+  assert.match(errors[1], /Repository changed/)
+})
+
 test('branch switching checks live and missing worktrees of the selected nested repository', async t => {
   const { root, git } = fixture()
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
@@ -266,9 +461,6 @@ test('branch switching checks live and missing worktrees of the selected nested 
   git('-C', nested, 'worktree', 'add', '-q', '-b', branch, tree)
   const checkouts = [], opened = [], warnings = []
   const { sidebar, state, commands, vscode } = await setup(t, [root, nested], {
-    getRefs({ pattern }) {
-      return pattern === 'refs/heads/' ? ['main', branch].map(name => ({ name, type: 0, commit: 'abc' })) : []
-    },
     checkout(name) { checkouts.push([this.rootUri.fsPath, name]) }
   })
   sidebar.send({ type: 'select', root: state().repos.find(r => r.path === nested).root })
@@ -278,26 +470,32 @@ test('branch switching checks live and missing worktrees of the selected nested 
     return open
   }
   vscode.window.showWarningMessage = (message, options) => warnings.push(options.detail)
-  let item
-  vscode.window.showQuickPick = items => {
-    assert.equal(items[0].description, 'Current')
-    item = items.find(i => i.label === branch)
+  async function choose() {
+    const shown = nextPicker(vscode)
+    const done = commands['gitcrab.branch']()
+    const picker = await shown
+    assert.match(picker.items[1].description, /^Current/)
+    const item = picker.find(branch)
+    picker.choose(item)
+    await done
     return item
   }
-  await commands['gitcrab.branch']()
-  assert.equal(item.description, 'In another worktree')
+  let item = await choose()
+  assert.match(item.description, /^In another worktree/)
+  assert.equal(item.buttons, undefined)
   assert.equal(item.detail, tree)
   assert.deepEqual(opened, [['vscode.openFolder', tree, true]])
   fs.rmSync(tree, { recursive: true })
-  await commands['gitcrab.branch']()
-  assert.equal(item.description, 'Missing worktree')
+  item = await choose()
+  assert.match(item.description, /^Missing worktree/)
+  assert.equal(item.buttons, undefined)
   assert.ok(warnings[0].includes(nested) && warnings[0].includes(tree))
   assert.match(warnings[0], /git worktree prune --dry-run --verbose/)
   assert.deepEqual(checkouts, [])
   assert.match(git('-C', nested, 'worktree', 'list', '--porcelain'), /prunable/)
   git('-C', nested, 'worktree', 'prune')
-  await commands['gitcrab.branch']()
-  assert.equal(item.description, 'Local')
+  item = await choose()
+  assert.equal(item.buttons[0].tooltip, 'Delete local branch')
   assert.deepEqual(checkouts, [[nested, branch]])
 })
 

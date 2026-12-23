@@ -17,6 +17,10 @@
 <div class="line tools">
 <button data-action="fetch"><span data-icon="refresh"></span>Fetch</button>
 <button data-action="pull"><span data-icon="pull"></span>Pull <b id="behind"></b></button>
+<button id="pullOptions" data-icon="down" aria-label="Pull options" aria-expanded="false" aria-controls="pullMenu"></button>
+<div id="pullMenu" hidden>
+<button data-action="pullAll"><span data-icon="pull"></span>Pull All</button>
+</div>
 <button data-action="push"><span data-icon="push"></span>Push <b id="ahead"></b></button>
 </div>
 </header>
