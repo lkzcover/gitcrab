@@ -445,6 +445,85 @@ test('branch deletion stops if a worktree takes the branch or the repository clo
   assert.match(errors[1], /Repository changed/)
 })
 
+test('rebase commands validate the graph, target, workspace and confirmation before writing', async t => {
+  const { root, git } = fixture()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const hash = git('rev-parse', 'feat/timeline')
+  const HEAD = { name: 'main', commit: git('rev-parse', 'HEAD') }
+  const errors = [], calls = [], indexChanges = []
+  const remote = { name: 'origin/topic', type: 1, commit: hash }
+  const { vscode, graph, sidebar, commands, state } = await setup(t, [root], {
+    state: { HEAD, indexChanges },
+    getCommit: () => ({ message: 'sample' }),
+    getRefs: ({ pattern }) => pattern === 'refs/heads/' ? [{ name: 'topic', commit: hash }] : [remote],
+    rebase: target => calls.push(target)
+  })
+  await graph.ready
+  const { graphId } = graph.messages.find(m => m.type === 'rows')
+  const context = { hash, graphId }
+  const run = commands['gitcrab.rebaseOn']
+  vscode.workspace.textDocuments = []
+  vscode.window.showErrorMessage = error => errors.push(error)
+  vscode.window.setStatusBarMessage = () => {}
+  vscode.window.showQuickPick = items => items.find(i => i.description === 'Remote')
+  vscode.window.showWarningMessage = () => undefined
+  await run(context)
+  await run({ hash, graphId: 'old' })
+  await run({ hash: '--abort', graphId })
+  assert.equal(errors.filter(e => e.includes('Graph changed')).length, 2)
+  vscode.window.showWarningMessage = (message, opts, action) => {
+    assert.match(message, /Rebase main onto origin\/topic/)
+    assert.ok(opts.modal && opts.detail.includes(root))
+    remote.commit = 'moved'
+    return action
+  }
+  await run(context)
+  assert.match(errors.at(-1), /Target branch moved/)
+  remote.commit = hash
+  vscode.window.showWarningMessage = (message, opts, action) => {
+    const uri = { fsPath: path.join(root, 'notes.md') }
+    indexChanges.push({ uri, originalUri: uri, status: 0 })
+    return action
+  }
+  await run(context)
+  assert.match(errors.at(-1), /Commit or stash/)
+  indexChanges.pop()
+  vscode.workspace.textDocuments.push({ isDirty: true, uri: { scheme: 'file', fsPath: path.join(root, 'notes.md') } })
+  await run(context)
+  assert.match(errors.at(-1), /unsaved edits/)
+  vscode.workspace.textDocuments.pop()
+  assert.deepEqual(calls, [])
+  vscode.window.showWarningMessage = (message, opts, action) => {
+    assert.equal(sidebar.messages.findLast(m => ['state', 'busy'].includes(m.type)).type, 'busy')
+    assert.equal(opts.detail.includes('Copilot'), action === 'Rebase On with AI')
+    return action
+  }
+  await run(context)
+  await commands['gitcrab.rebaseOnWithAI'](context)
+  assert.deepEqual(calls, [hash, hash])
+  assert.equal(state().busy, false)
+  assert.equal(errors.length, 5)
+})
+
+test('conflict staging cannot stage the original markers over an unsaved resolution', async t => {
+  const uri = { fsPath: '/repos/demo/file.txt', toString: () => 'file:///repos/demo/file.txt' }
+  const staged = []
+  const { sidebar, state, vscode } = await setup(t, ['/repos/demo'], {
+    state: { mergeChanges: [{ uri, originalUri: uri }] }, add: paths => staged.push(paths)
+  })
+  const doc = { uri, isDirty: true }
+  vscode.workspace.textDocuments = [doc]
+  vscode.window.showWarningMessage = () => 'Stage'
+  vscode.window.showErrorMessage = message => assert.match(message, /Save your conflict resolution/)
+  const stage = () => sidebar.send({ type: 'stage', group: 'conflicts', file: 'file.txt',
+    root: state().root, version: state().version })
+  await stage()
+  assert.deepEqual(staged, [])
+  doc.isDirty = false
+  await stage()
+  assert.deepEqual(staged, [[uri.fsPath]])
+})
+
 test('branch switching checks live and missing worktrees of the selected nested repository', async t => {
   const { root, git } = fixture()
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))

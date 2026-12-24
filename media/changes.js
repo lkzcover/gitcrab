@@ -72,52 +72,6 @@ document.querySelectorAll('[data-action]').forEach(node => {
     post(node.dataset.action, node.id === 'commit' || node === generate ? { text: input.value } : {})
   }
 })
-const folded = new Set()
-function disclosure(title, content, group, path, render) {
-  const key = JSON.stringify([state.root, group, path])
-  title.prepend(icon('down'))
-  function update() {
-    content.hidden = folded.has(key)
-    title.setAttribute('aria-expanded', !content.hidden)
-    if (!content.hidden && !content.hasChildNodes()) render()
-  }
-  title.onclick = () => {
-    if (content.hidden) folded.delete(key)
-    else folded.add(key)
-    update()
-  }
-  update()
-}
-function fileTree(items) {
-  const directory = () => ({ folders: new Map(), files: [] })
-  const root = directory()
-  for (const item of items) {
-    let node = root
-    for (const part of item.file.split('/').slice(0, -1)) {
-      if (!node.folders.has(part)) node.folders.set(part, directory())
-      node = node.folders.get(part)
-    }
-    node.files.push(item)
-  }
-  return root
-}
-function drawTree(box, tree, group, drawFile, prefix = '') {
-  for (let [name, node] of tree.folders) {
-    while (!node.files.length && node.folders.size === 1) {
-      const [part, child] = node.folders.entries().next().value
-      name += '/' + part
-      node = child
-    }
-    const path = prefix + name
-    const title = el('button', 'folder')
-    title.title = path
-    title.append(icon('folder'), el('span', '', name))
-    const children = el('div', 'children')
-    disclosure(title, children, group, path, () => drawTree(children, node, group, drawFile, path + '/'))
-    box.append(title, children)
-  }
-  for (const item of tree.files) box.append(drawFile(item))
-}
 function drawFiles() {
   const box = $('#files')
   box.replaceChildren()
@@ -154,10 +108,11 @@ function drawFiles() {
       row.append(button(verb + ' ' + item.file, undo ? 'minus' : 'plus', () => toggle(item.file)))
       return row
     }
-    disclosure(title, content, group, '', () => {
+    const scope = [state.root, group]
+    disclosure(title, content, scope, '', () => {
       if (group === 'conflicts') {
         for (const item of list) content.append(drawFile(item))
-      } else drawTree(content, fileTree(list), group, drawFile)
+      } else drawFileTree(content, list, scope, drawFile)
     })
   }
 }

@@ -19,7 +19,7 @@ button { min-height:25px; border-radius:5px; padding:3px 5px; text-align:left; w
 button:hover:not(:disabled),summary:hover { background:var(--hover) }
 button:disabled { cursor:default; opacity:.52 }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline:1px solid var(--vscode-focusBorder); outline-offset:-1px }
-button>span, strong, small, .flex { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
+button>span, strong, small, .flex, .ref { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
 .flex { flex:1 }
 svg { flex-shrink:0; display:block }
 select { background:var(--vscode-dropdown-background); color:var(--vscode-dropdown-foreground); border-radius:4px; padding:4px 6px; text-overflow:ellipsis }
@@ -67,7 +67,7 @@ button[aria-expanded="false"] > svg:first-child { transform:rotate(-90deg) }
 .folder { width:100%; padding-inline:12px 7px; gap:5px; min-height:28px }
 .folder svg { color:var(--muted) }
 .children { margin-left:clamp(0px, 100% - 150px, 14px); box-shadow:inset 1px 0 var(--line) }
-#files > div > .children { margin-left:20px }
+.sidebar #files > div > .children, .graph #files > .children { margin-left:20px }
 .change { gap:0; padding:0 7px 0 10px }
 .change:hover { background:var(--hover) }
 .file { gap:8px; min-height:28px }
@@ -159,6 +159,17 @@ summary { padding:9px 13px }
 code { font:inherit; color:var(--purple) }
 .ref,#base,#pin { color:var(--purple); background:color-mix(in srgb,var(--purple) 12%,transparent); border-radius:4px; font-size:11px; padding:2px 6px }
 .ref { max-width:40%; font-weight:600 }
+#commitTip {
+  position:fixed; z-index:1; width:max-content; max-width:min(480px, 100vw - 12px);
+  padding:8px 10px; border-radius:5px; line-height:1.45; overflow-wrap:anywhere;
+  background:var(--vscode-editorHoverWidget-background, var(--vscode-editor-background));
+  color:var(--vscode-editorHoverWidget-foreground, var(--ink));
+  border:1px solid var(--vscode-editorHoverWidget-border, var(--line));
+  box-shadow:0 3px 10px var(--vscode-widget-shadow, #0003); pointer-events:none;
+}
+#commitTip.scrollable { overflow:auto; pointer-events:auto }
+.tip-refs { color:var(--purple); margin-top:4px }
+.tip-meta { color:var(--muted); margin-top:4px; font-size:.92em }
 aside { width:clamp(275px,29%,425px); border-left:1px solid var(--line); overflow:auto; background:var(--vscode-sideBar-background) }
 .info { margin:14px 14px 10px }
 #pin { margin-left:auto }
@@ -176,7 +187,8 @@ aside .file { width:100%; padding-inline:14px }
   .columns { min-height:24px }
   .info,.by,h2,#body,#base { margin:6px 10px }
   .graph .heading { padding:5px 10px }
-  aside .file { padding-inline:8px; min-height:24px }
+  aside .file, aside .folder { padding-inline:8px; min-height:24px }
+  .graph #files > .children { margin-left:16px }
   .by small,.by strong { line-height:1.25 }
   h2 { font-size:1.03em }
 }

@@ -10,11 +10,24 @@ _This demo uses a sample project and a simulated agent response._
 
 ## Explore the commit graph
 
-Click a recent commit or **Commit graph** in the sidebar. Follow the colored lines to see where branches split and merge. Select a commit to see its author, message, and changed files. Click a file to open its diff against the commit’s first parent.
+Click a recent commit or **Commit graph** in the sidebar. Follow the colored lines to see where branches split and merge. Select a commit to see its author, message, and changed files.
+
+In **Changed Files**, click a folder to collapse or expand it. GitCrab combines nested folders with a single child into one row and remembers collapsed folders separately for each commit and comparison while the view is open. Click a file to open its diff against the commit’s first parent or the selected comparison base.
 
 ![Dark theme showing the hourly forecast branch, its merge into main, and the five files changed by the selected commit.](docs/marketplace/commit-graph.png)
 
 The graph opens next to **Terminal**. Drag the **Commit Graph** tab to move it, or run **GitCrab: Commit Graph** to focus it again. Search the loaded commits by message, author, SHA, or ref name. GitCrab loads 150 commits at a time.
+
+In a narrow panel, long branch labels and commit subjects end with an ellipsis. Hover over a row or focus it with Tab to see the full subject, branch names, author and date. Press Escape to dismiss the tooltip.
+
+### Rebase the current branch
+
+Save your edits and commit or stash your changes first. In **Commit Graph**, select **All branches**, then right-click the tip of the branch you want to build on. For example, while working on `feature`, right-click `main` to replay your work on top of `main`. If several branches point to the same commit, choose one. You can also target a commit without a branch label. Check the repository, branch and commit before confirming. Rebasing can rewrite history.
+
+- **Rebase On** runs the rebase and leaves any conflicts for you to resolve.
+- **Rebase On with AI** uses the agent selected next to ✨ in the sidebar. If Git stops for conflicts, GitCrab sends the relative file paths, conflict blocks and nearby text to that agent and applies suggested edits inside the markers. A clean rebase sends nothing to the agent.
+
+Review the edits in the opened files. Resolve remaining conflicts manually, including binary files, files over 1 MiB and requests over 60,000 characters per file. Save and stage each resolved file, then continue the rebase in **Source Control** or choose **Git: Abort Rebase**. AI assistance runs at the first stop only. It never stages files or continues the rebase.
 
 ## Trace a file through renames
 

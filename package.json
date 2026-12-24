@@ -4,7 +4,7 @@
   "icon":"media/gitcrab.png",
   "description":"Stage, review and commit changes, switch branches and explore your Git history.",
   "publisher":"lkzcover",
-  "version":"0.2.2",
+  "version":"0.2.3",
   "private":true,
   "license":"MIT",
   "repository":{"type":"git","url":"https://github.com/lkzcover/gitcrab.git"},
@@ -64,6 +64,8 @@
     "commands":[
       {"command":"gitcrab.open","title":"GitCrab: Open Changes"},
       {"command":"gitcrab.graph","title":"GitCrab: Commit Graph","icon":{"light":"media/gitcrab-graph-light.svg","dark":"media/gitcrab-graph.svg"}},
+      {"command":"gitcrab.rebaseOn","title":"Rebase On"},
+      {"command":"gitcrab.rebaseOnWithAI","title":"Rebase On with AI"},
       {"command":"gitcrab.history","title":"GitCrab: File History","icon":"$(history)"},
       {"command":"gitcrab.compare","title":"GitCrab: Compare Branch With HEAD","icon":"$(git-compare)"},
       {"command":"gitcrab.branch","title":"GitCrab: Switch Branch","icon":"$(git-branch)"},
@@ -72,6 +74,14 @@
       {"command":"gitcrab.refresh","title":"GitCrab: Refresh","icon":"$(refresh)"}
     ],
     "menus":{
+      "webview/context":[
+        {"command":"gitcrab.rebaseOn","when":"webviewId == gitcrab.commitGraph && webviewSection == commit","group":"gitcrab@1"},
+        {"command":"gitcrab.rebaseOnWithAI","when":"webviewId == gitcrab.commitGraph && webviewSection == commit","group":"gitcrab@2"}
+      ],
+      "commandPalette":[
+        {"command":"gitcrab.rebaseOn","when":"false"},
+        {"command":"gitcrab.rebaseOnWithAI","when":"false"}
+      ],
       "view/title":[
         {"command":"gitcrab.graph","when":"view == gitcrab.changes","group":"navigation@1"},
         {"command":"gitcrab.refresh","when":"view == gitcrab.changes","group":"navigation@2"}

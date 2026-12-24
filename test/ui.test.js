@@ -294,8 +294,23 @@ test('sidebar controls, selection, graph and diff actions', async t => {
   })
   await page.setViewportSize({width:1140,height:280})
   await page.goto('https://gitcrab.test/graph.html')
-  await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[0].hash,all:true,branch:'main'})
+  await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[0].hash,all:true,branch:'main',graphId:'current'})
   await send({type:'details',row:rows[0],files,message:rows[0].subject,token:1})
+  await t.test('native rebase context targets the right-clicked row independently of selection', async () => {
+    const menus = require('../package.json').contributes.menus
+    assert.deepEqual(menus['webview/context'].map(item => item.command), ['gitcrab.rebaseOn','gitcrab.rebaseOnWithAI'])
+    for (const item of menus['webview/context']) {
+      assert.equal(item.when, 'webviewId == gitcrab.commitGraph && webviewSection == commit')
+    }
+    await page.evaluate(() => document.addEventListener('contextmenu', event => {
+      window.context = JSON.parse(event.target.closest('[data-vscode-context]').dataset.vscodeContext)
+    }, { once:true }))
+    await page.locator('.commit .sha').nth(1).click({button:'right'})
+    assert.deepEqual(await page.evaluate(() => window.context), {
+      graphId:'current', hash:rows[1].hash, webviewSection:'commit', preventDefaultContextMenuItems:true
+    })
+    assert.equal(await page.locator('.selected').getAttribute('data-hash'), rows[0].hash)
+  })
   const font = selector => page.locator(selector).first().evaluate(node=>getComputedStyle(node).fontFamily)
   assert.equal(await font('.commit .sha'), await font('.commit'))
   assert.equal(await font('#hash'), await font('#subject'))
@@ -309,10 +324,102 @@ test('sidebar controls, selection, graph and diff actions', async t => {
   await page.click('#pin')
   await page.locator('.commit').nth(1).click()
   assert.equal((await last()).base,rows[0].hash)
+  await t.test('changed files group by folder and open diffs by the original comparison index', async () => {
+    const row = rows[1]
+    const details = { type:'details', row, message:row.subject, base:rows[0].hash.slice(0, 8), files:[
+      { status:'M', file:'README.md', old:'README.md' },
+      { status:'D', file:'src/index.js', old:'src/index.js' },
+      { status:'R', file:'src/lib/ui/index.js', old:'old.js' },
+      { status:'A', file:'test/index.js', old:'test/index.js' }
+    ] }
+    await send({ ...details, token:10 })
+    assert.equal(await page.textContent('#changed'), '4 changed files')
+    assert.deepEqual(await page.locator('#files .folder').allTextContents(), ['src', 'lib/ui', 'test'])
+    assert.equal(await page.locator('#files .file small').count(), 0)
+    const nested = page.getByTitle('src/lib/ui', { exact:true })
+    const renamed = page.getByTitle('old.js → src/lib/ui/index.js', { exact:true })
+    assert.equal(await renamed.locator('.status').textContent(), 'R')
+    await nested.press('Space')
+    assert.ok(await renamed.isHidden())
+    assert.ok(await page.getByTitle('src/index.js', { exact:true }).isVisible())
+    await send({ ...details, token:11 })
+    assert.equal(await nested.getAttribute('aria-expanded'), 'false')
+    await nested.click()
+    await renamed.click()
+    const diff = { type:'diff', hash:row.hash, base:rows[0].hash, token:11 }
+    assert.deepEqual(await last(), { ...diff, index:2 })
+    await page.getByTitle('src', { exact:true }).click()
+    assert.ok(await renamed.isHidden())
+    await page.getByTitle('README.md', { exact:true }).click()
+    assert.deepEqual(await last(), { ...diff, index:0 })
+    await page.click('#clear')
+    await send({ ...details, base:'', token:12 })
+    assert.ok(await renamed.isVisible())
+    assert.ok(await page.locator('aside').evaluate(node => node.scrollWidth <= node.clientWidth))
+  })
   await page.fill('#search','rename')
   assert.equal(await page.locator('.commit').count(),1)
   await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[2].hash,all:true,reset:true})
   assert.equal(await page.inputValue('#search'),'')
   assert.equal(await page.locator('.selected').getAttribute('data-hash'), rows[2].hash)
+  await t.test('long branch labels stay inside the badge and leave room for the subject', async () => {
+    const row = { ...rows[0], refs:'origin/main, origin/HEAD, main, feature/commit-graph',
+      subject:'Show agent selection and generated commit messages in the GitCrab demo' }
+    await send({type:'rows', rows:[row], repo:'gitcrab-demo', hash:row.hash, all:true})
+    await send({type:'details', row, files, message:row.subject, token:2})
+    const badge = page.locator('.commit .ref')
+    const tip = page.getByRole('tooltip')
+    for (const width of [830, 720, 390, 1140]) {
+      await page.setViewportSize({width, height:320})
+      const layout = await badge.evaluate(node => {
+        const style = getComputedStyle(node)
+        const subject = node.nextElementSibling.getBoundingClientRect()
+        return {
+          clipped:node.scrollWidth > node.clientWidth && style.overflowX === 'hidden' && style.textOverflow === 'ellipsis',
+          gap:subject.left - node.getBoundingClientRect().right, subjectWidth:subject.width
+        }
+      })
+      assert.ok(layout.clipped, 'Expected truncated refs at ' + width + 'px')
+      assert.ok(layout.gap > 0 && layout.subjectWidth > 0)
+      await badge.hover()
+      await tip.waitFor({state:'visible'})
+      assert.equal(await tip.locator('.tip-refs').textContent(), row.refs)
+      assert.ok((await tip.innerText()).includes(row.subject))
+      assert.ok(await tip.evaluate(node => {
+        const rect = node.getBoundingClientRect()
+        return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight &&
+          node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight
+      }), 'Full tooltip should fit at ' + width + 'px')
+      await page.mouse.move(1, 1)
+      await tip.waitFor({state:'hidden'})
+    }
+    await page.locator('.commit .line .flex').hover()
+    await tip.waitFor({state:'visible'})
+    await page.keyboard.press('Escape')
+    await tip.waitFor({state:'hidden'})
+    await page.mouse.move(1, 1)
+    await page.locator('#reload').focus()
+    await page.keyboard.press('Tab')
+    await tip.waitFor({state:'visible'})
+    assert.equal(await page.locator('.commit').getAttribute('aria-describedby'), 'commitTip')
+  })
+  await t.test('a bottom row opens the tooltip above it and wraps unbroken branch names', async () => {
+    await page.setViewportSize({width:650, height:240})
+    const row = { ...rows.at(-1), refs:'feature/' + 'long'.repeat(25), subject:'Fix <em>hover</em> text' }
+    await send({type:'rows',rows:[...rows.slice(0,-1),row],repo:'demo',hash:row.hash,all:true})
+    const lastRow = page.locator('.commit').last()
+    await lastRow.hover()
+    const tip = page.getByRole('tooltip')
+    await tip.waitFor({state:'visible'})
+    assert.ok((await tip.innerText()).includes(row.subject))
+    assert.equal(await tip.locator('.tip-refs').textContent(), row.refs)
+    const bounds = await tip.boundingBox()
+    const last = await lastRow.boundingBox()
+    assert.ok(await tip.evaluate(node => node.scrollWidth <= node.clientWidth))
+    assert.ok(bounds.y + bounds.height <= last.y + 1, JSON.stringify({bounds,last}))
+  })
+  await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[0].hash,file:'timeline.js'})
+  assert.ok(await page.getByRole('tooltip').isHidden())
+  assert.equal(await page.locator('[data-vscode-context]').count(), 0)
   assert.deepEqual(errors,[])
 })

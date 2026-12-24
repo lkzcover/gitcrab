@@ -7,6 +7,7 @@ const { configureAuthor, discardChange } = require('../src/extension')
 const { reader, workingSet } = require('../src/git')
 const { deleteLocal } = require('../src/branches')
 const pullAll = require('../src/pull')
+const { rebase } = require('../src/rebase')
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms))
 exports.run = async () => {
   const ext = vscode.extensions.getExtension('lkzcover.gitcrab')
@@ -216,5 +217,58 @@ exports.run = async () => {
   assert.equal(git('branch', '--show-current'), 'main')
   assert.equal(git('status', '--porcelain'), '')
   console.log('GitCrab Pull All checks passed')
+
+  await repo.createBranch('topic', true)
+  const file = vscode.Uri.joinPath(root, 'conflict.txt')
+  async function addLine(line) {
+    fs.writeFileSync(file.fsPath, line + '\n')
+    await repo.add([file.fsPath])
+    await repo.commit(line, { all: false, useEditor: false })
+  }
+  await addLine('upstream')
+  const target = repo.state.HEAD.commit
+  await repo.checkout('main')
+  await addLine('local')
+  let calls = 0
+  const messages = []
+  const options = {
+    ui: {
+      workspace: vscode.workspace, WorkspaceEdit: vscode.WorkspaceEdit, Range: vscode.Range,
+      ProgressLocation: vscode.ProgressLocation,
+      window: {
+        withProgress: vscode.window.withProgress, showTextDocument: vscode.window.showTextDocument,
+        setStatusBarMessage: vscode.window.setStatusBarMessage,
+        showWarningMessage(message, opts, label) {
+          messages.push(message)
+          return label
+        }
+      }
+    },
+    valid: () => true, current: () => true, source: reader(api.git.path, root.fsPath),
+    agent: { label: 'Test' }, ask(prompt) {
+      calls++
+      assert.match(prompt, /upstream/)
+      assert.match(prompt, /local/)
+      return '["combined"]'
+    }
+  }
+  await rebase(repo, target, options)
+  assert.match(messages[0], /Rebase main onto topic/)
+  assert.equal(calls, 1)
+  assert.match(messages.at(-1), /edited 1 of 1/)
+  const draft = await vscode.workspace.openTextDocument(file)
+  assert.equal(draft.getText(), 'combined\n')
+  assert.ok(repo.state.rebaseCommit)
+  assert.equal(repo.state.mergeChanges.length, 1)
+  assert.ok(git('ls-files', '-u', '--', 'conflict.txt'))
+  await draft.save()
+  await repo.rebaseAbort()
+  assert.equal(git('show', 'HEAD:conflict.txt'), 'local')
+  await repo.createBranch('clean-rebase', true, git('rev-parse', 'topic^'))
+  await rebase(repo, target, options)
+  assert.equal(git('rev-parse', 'HEAD'), target)
+  assert.equal(repo.state.HEAD.name, 'clean-rebase')
+  assert.equal(calls, 1, 'A clean rebase must not contact the agent')
+  console.log('GitCrab rebase conflict checks passed')
   console.log('GitCrab host checks passed')
 }

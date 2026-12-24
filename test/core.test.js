@@ -128,3 +128,60 @@ test('merge lines converge and independent branches stay connected', () => {
   assert.equal(lines.at(-1).edges.length,1)
   for (const row of lines) assert.ok(row.edges.every(e => e.from >= 0 && e.to >= 0))
 })
+
+test('rebase conflict ranges preserve CRLF, support diff3, and reject incomplete blocks', () => {
+  const { conflictBlocks } = require('../src/rebase')
+  const first = '<<<<<<< HEAD\r\nmain\r\n||||||| ancestor\r\nbase\r\n=======\r\nfeature\r\n>>>>>>> topic\r\n'
+  const last = '<<<<<<< HEAD\r\nleft\r\n=======\r\nright\r\n>>>>>>> topic'
+  const text = 'keep\r\n' + first + 'middle\r\n' + last
+  const blocks = conflictBlocks(text)
+  assert.deepEqual(blocks.map(b => text.slice(b.start, b.end)), [first, last])
+  assert.deepEqual(blocks.map(b => b.newline), ['\r\n', ''])
+  assert.deepEqual(conflictBlocks(first + '<<<<<<< HEAD\nunfinished'), [])
+  assert.deepEqual(conflictBlocks('<<<<<<< HEAD\n' + first), [])
+})
+
+test('AI skips changed files, malformed resolutions, and conflicts outside the paused rebase', async t => {
+  const { rebase } = require('../src/rebase')
+  const { root, write } = fixture()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const file = 'conflict.txt'
+  const text = '<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> topic\n'
+  const uri = { scheme: 'file', fsPath: require('node:path').join(root, file) }
+  const doc = { version: 1, positionAt: i => i, getText: () => text }
+  const state = { HEAD: { name: 'main', commit: 'from' }, indexChanges: [], untrackedChanges: [], workingTreeChanges: [] }
+  const repo = {
+    rootUri: { fsPath: root }, state, status() {}, getRefs: () => [],
+    rebase() {
+      state.mergeChanges = [{ uri }]
+      state.rebaseCommit = { hash: 'stopped' }
+      throw Error('conflict')
+    }
+  }
+  const ui = {
+    Range: class {}, WorkspaceEdit: class { replace() {} }, ProgressLocation: {},
+    workspace: { textDocuments: [], openTextDocument: () => doc, applyEdit: assert.fail },
+    window: {
+      showWarningMessage: (message, opts, label) => label, showTextDocument: assert.fail,
+      withProgress: (options, run) => run({ report() {} })
+    }
+  }
+  for (const change of [
+    () => { doc.version++ },
+    () => write(file, 'manually resolved\n'),
+    () => { state.rebaseCommit = undefined },
+    () => { state.mergeChanges = [] },
+    () => '["<<<<<<< HEAD"]',
+    () => 'invalid'
+  ]) {
+    write(file, text)
+    state.mergeChanges = []
+    state.rebaseCommit = undefined
+    let calls = 0
+    await rebase(repo, 'target', {
+      ui, source: reader('git', root), valid: () => true, current: () => true, agent: { label: 'Test' },
+      ask() { calls++; return change() || '["answer"]' }
+    })
+    assert.equal(calls, 1)
+  }
+})

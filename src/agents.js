@@ -112,7 +112,7 @@ async function runAgent(agent, prompt, token) {
   } catch (error) {
     // CLI diagnostics can contain the full diff and account details.
     if (error.killed) throw Error(agent.label + ' timed out. Try a smaller request.')
-    throw Error(agent.label + ' could not generate a message. Check the extension version and CLI sign-in.')
+    throw Error(agent.label + ' could not respond. Check the extension version and CLI sign-in.')
   } finally {
     cancellation?.dispose()
     await fs.promises.rm(cwd, { recursive: true, force: true })
