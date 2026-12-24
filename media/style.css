@@ -67,7 +67,7 @@ button[aria-expanded="false"] > svg:first-child { transform:rotate(-90deg) }
 .folder { width:100%; padding-inline:12px 7px; gap:5px; min-height:28px }
 .folder svg { color:var(--muted) }
 .children { margin-left:clamp(0px, 100% - 150px, 14px); box-shadow:inset 1px 0 var(--line) }
-#files > div > .children { margin-left:20px }
+.sidebar #files > div > .children, .graph #files > .children { margin-left:20px }
 .change { gap:0; padding:0 7px 0 10px }
 .change:hover { background:var(--hover) }
 .file { gap:8px; min-height:28px }
@@ -187,7 +187,8 @@ aside .file { width:100%; padding-inline:14px }
   .columns { min-height:24px }
   .info,.by,h2,#body,#base { margin:6px 10px }
   .graph .heading { padding:5px 10px }
-  aside .file { padding-inline:8px; min-height:24px }
+  aside .file, aside .folder { padding-inline:8px; min-height:24px }
+  .graph #files > .children { margin-left:16px }
   .by small,.by strong { line-height:1.25 }
   h2 { font-size:1.03em }
 }

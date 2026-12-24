@@ -10,7 +10,9 @@ _This demo uses a sample project and a simulated agent response._
 
 ## Explore the commit graph
 
-Click a recent commit or **Commit graph** in the sidebar. Follow the colored lines to see where branches split and merge. Select a commit to see its author, message, and changed files. Click a file to open its diff against the commit’s first parent.
+Click a recent commit or **Commit graph** in the sidebar. Follow the colored lines to see where branches split and merge. Select a commit to see its author, message, and changed files.
+
+In **Changed Files**, click a folder to collapse or expand it. GitCrab combines nested folders with a single child into one row and remembers collapsed folders separately for each commit and comparison while the view is open. Click a file to open its diff against the commit’s first parent or the selected comparison base.
 
 ![Dark theme showing the hourly forecast branch, its merge into main, and the five files changed by the selected commit.](docs/marketplace/commit-graph.png)
 

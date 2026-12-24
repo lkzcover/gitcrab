@@ -62,6 +62,52 @@ function fileButton(item, click, showPath = true) {
   node.onclick = click
   return node
 }
+const folded = new Set()
+function disclosure(title, content, scope, path, render) {
+  const key = JSON.stringify([scope, path])
+  title.prepend(icon('down'))
+  function update() {
+    content.hidden = folded.has(key)
+    title.setAttribute('aria-expanded', !content.hidden)
+    if (!content.hidden && !content.hasChildNodes()) render()
+  }
+  title.onclick = () => {
+    if (content.hidden) folded.delete(key)
+    else folded.add(key)
+    update()
+  }
+  update()
+}
+function drawFileTree(box, items, scope, drawFile) {
+  const directory = () => ({ folders: new Map(), files: [] })
+  const root = directory()
+  for (const [index, item] of items.entries()) {
+    let node = root
+    for (const part of item.file.split('/').slice(0, -1)) {
+      if (!node.folders.has(part)) node.folders.set(part, directory())
+      node = node.folders.get(part)
+    }
+    node.files.push({ item, index })
+  }
+  drawTree(box, root, scope, drawFile)
+}
+function drawTree(box, tree, scope, drawFile, prefix = '') {
+  for (let [name, node] of tree.folders) {
+    while (!node.files.length && node.folders.size === 1) {
+      const [part, child] = node.folders.entries().next().value
+      name += '/' + part
+      node = child
+    }
+    const path = prefix + name
+    const title = el('button', 'folder')
+    title.title = path
+    title.append(icon('folder'), el('span', '', name))
+    const children = el('div', 'children')
+    disclosure(title, children, scope, path, () => drawTree(children, node, scope, drawFile, path + '/'))
+    box.append(title, children)
+  }
+  for (const { item, index } of tree.files) box.append(drawFile(item, index))
+}
 function ago(ms) {
   const seconds = Math.floor((Date.now() - ms) / 1000)
   for (const [limit, unit] of [[31536000,'y'], [2592000,'mo'], [86400,'d'], [3600,'h'], [60,'m']]) {

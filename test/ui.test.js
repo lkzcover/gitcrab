@@ -324,6 +324,39 @@ test('sidebar controls, selection, graph and diff actions', async t => {
   await page.click('#pin')
   await page.locator('.commit').nth(1).click()
   assert.equal((await last()).base,rows[0].hash)
+  await t.test('changed files group by folder and open diffs by the original comparison index', async () => {
+    const row = rows[1]
+    const details = { type:'details', row, message:row.subject, base:rows[0].hash.slice(0, 8), files:[
+      { status:'M', file:'README.md', old:'README.md' },
+      { status:'D', file:'src/index.js', old:'src/index.js' },
+      { status:'R', file:'src/lib/ui/index.js', old:'old.js' },
+      { status:'A', file:'test/index.js', old:'test/index.js' }
+    ] }
+    await send({ ...details, token:10 })
+    assert.equal(await page.textContent('#changed'), '4 changed files')
+    assert.deepEqual(await page.locator('#files .folder').allTextContents(), ['src', 'lib/ui', 'test'])
+    assert.equal(await page.locator('#files .file small').count(), 0)
+    const nested = page.getByTitle('src/lib/ui', { exact:true })
+    const renamed = page.getByTitle('old.js → src/lib/ui/index.js', { exact:true })
+    assert.equal(await renamed.locator('.status').textContent(), 'R')
+    await nested.press('Space')
+    assert.ok(await renamed.isHidden())
+    assert.ok(await page.getByTitle('src/index.js', { exact:true }).isVisible())
+    await send({ ...details, token:11 })
+    assert.equal(await nested.getAttribute('aria-expanded'), 'false')
+    await nested.click()
+    await renamed.click()
+    const diff = { type:'diff', hash:row.hash, base:rows[0].hash, token:11 }
+    assert.deepEqual(await last(), { ...diff, index:2 })
+    await page.getByTitle('src', { exact:true }).click()
+    assert.ok(await renamed.isHidden())
+    await page.getByTitle('README.md', { exact:true }).click()
+    assert.deepEqual(await last(), { ...diff, index:0 })
+    await page.click('#clear')
+    await send({ ...details, base:'', token:12 })
+    assert.ok(await renamed.isVisible())
+    assert.ok(await page.locator('aside').evaluate(node => node.scrollWidth <= node.clientWidth))
+  })
   await page.fill('#search','rename')
   assert.equal(await page.locator('.commit').count(),1)
   await send({type:'rows',rows,repo:'gitcrab-demo',hash:rows[2].hash,all:true,reset:true})

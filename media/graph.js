@@ -140,8 +140,10 @@ window.addEventListener('message', ({data: m}) => {
     $('#base').hidden = !m.base
     $('#base span').textContent = m.base + ' → ' + hash.slice(0, 8)
     $('#changed').textContent = m.files.length + ' changed files'
-    $('#files').replaceChildren(...m.files.map((item, index) =>
-      fileButton(item, () => send('diff', { index, token:m.token }))))
+    const box = $('#files')
+    box.replaceChildren()
+    drawFileTree(box, m.files, [hash, m.base], (item, index) =>
+      fileButton(item, () => send('diff', { index, token:m.token }), false))
   }
 })
 send('ready')

@@ -4,7 +4,7 @@
   "icon":"media/gitcrab.png",
   "description":"Stage, review and commit changes, switch branches and explore your Git history.",
   "publisher":"lkzcover",
-  "version":"0.2.2",
+  "version":"0.2.3",
   "private":true,
   "license":"MIT",
   "repository":{"type":"git","url":"https://github.com/lkzcover/gitcrab.git"},
