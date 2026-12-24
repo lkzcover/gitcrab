@@ -95,10 +95,12 @@ VS Code saves the setting automatically. GitCrab uses it the next time you gener
 
 ## Branches and worktrees
 
-Click the current branch name or run **GitCrab: Switch Branch**. Type to filter the list, then select a branch to switch. Use **+** in the sidebar to create a new branch.
+Click the current branch name or run **GitCrab: Switch Branch** to open the branch tree in the sidebar. Expand folders such as `feature/ui`, or use **Show as list** to see full branch names. Search looks through all groups, including collapsed folders.
 
-- **Local** shows the current branch first, then other local branches. **↑** counts commits ahead of the upstream and **↓** counts commits behind. **Unlinked** means a remote branch has the same name but is not the configured upstream.
-- **Remote only** lists remote branches without a local copy. Select one to create a local branch that tracks it.
+Select a branch to preview its latest commit, age and upstream status. Click **Switch branch** to check it out. From the search field, use the arrow keys to select a result and **Enter** to switch. **Esc** clears the search, then returns to Changes. The back arrow also returns to Changes. Your commit draft stays in place.
+
+- **Local** shows local branches and marks the current one with a check. **↑** counts commits ahead of the upstream and **↓** counts commits behind. A broken link means a remote branch has the same name but is not the configured upstream.
+- **Remote only** lists remote branches without a local copy. Select one, click **Create & switch**, and confirm the name of the new tracking branch. To create a branch from the current commit, use **+** in Changes.
 - **Upstream gone** lists local branches whose remote tracking reference is missing. The picker uses local Git data. Run **Git: Fetch (Prune)** to refresh remote branches and clear stale references.
 
 To delete a local branch, click the trash icon on its row and confirm. GitCrab asks again if the branch is not fully merged into `HEAD` or Git rejects a normal deletion because of unmerged commits. Force deletion can make those commits unreachable. The remote branch is kept, and the list refreshes with your filter in place. The current branch and branches reserved by other worktrees have no delete button.

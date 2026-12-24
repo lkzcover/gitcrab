@@ -3,7 +3,7 @@ const path = require('node:path')
 const fs = require('node:fs')
 const crypto = require('node:crypto')
 const { reader, workingSet } = require('./git')
-const { pickBranch } = require('./branches')
+const { branchItems, deleteLocal } = require('./branches')
 const pullAll = require('./pull')
 const { availableAgents, commitPrompt, directDiffLimit, summarizeDiff, runAgent } = require('./agents')
 const { Uri, window, workspace, commands } = vscode
@@ -132,7 +132,7 @@ async function activate(context) {
 
   let selectedRoot, sidebar, busy, generation = 0, timer
   const histories = new Map()
-  let graphView, pendingGraph
+  let graphView, pendingGraph, pendingBranches
   const media = Uri.joinPath(context.extensionUri, 'media')
 
   function render(webview, page) {
@@ -184,7 +184,7 @@ async function activate(context) {
       agent: availableAgents(vscode.extensions).find(a => a.id === selectedAgent())?.label,
       repos: repos.map(r => ({ root: id(r), name: name(r), path: r.rootUri.fsPath }))
         .sort((a, b) => repoOrder.compare(a.name, b.name) || a.path.localeCompare(b.path)),
-      branch: head?.name || head?.commit?.slice(0, 8) || 'HEAD',
+      branch: head?.name || head?.commit?.slice(0, 8) || 'HEAD', showBranches: !!repo && pendingBranches === id(repo),
       checkingPush, ahead: checkingPush ? head.ahead || 0 : 0, behind: head?.behind || 0,
       remote: !!remotes.length, upstream: !!head?.upstream }
     sidebar.webview.postMessage(data)
@@ -209,14 +209,18 @@ async function activate(context) {
     const tree = (await git(repo).worktrees()).get(label)
     if (id(current()) !== id(repo)) throw Error('Repository changed. Retry switching branches.')
     if (label === repo.state.HEAD?.name) return
-    if (!tree) return repo.checkout(label)
+    if (!tree) {
+      await repo.checkout(label)
+      return true
+    }
 
     if (tree.prunable) {
-      return window.showWarningMessage('Git still reserves ' + label + ' for a missing worktree.', {
+      await window.showWarningMessage('Git still reserves ' + label + ' for a missing worktree.', {
         modal: true, detail: tree.path + '\n\nIn ' + repo.rootUri.fsPath +
           ', run git worktree prune --dry-run --verbose to review stale entries. ' +
           'Only run git worktree prune if all listed worktrees are permanently gone.'
       })
+      return
     }
     const open = 'Open in New Window'
     const choice = await window.showInformationMessage(label + ' is checked out in another worktree.', {
@@ -246,21 +250,47 @@ async function activate(context) {
       if (!head) throw Error('No commits yet')
       return openGraph(repo, { hash: head, base: pick.ref.commit, baseName: pick.label })
     }
+  }
+
+  async function sendBranches(repo, version) {
+    pendingBranches = undefined
+    const message = { type: 'branches', root: id(repo), version }
+    try {
+      message.rows = await branchItems(repo, git(repo))
+    } catch (error) {
+      message.error = error.message
+    }
+    if (version === generation && id(current()) === id(repo)) sidebar?.webview.postMessage(message)
+  }
+
+  async function branchAction(repo, message) {
     const check = () => {
       if (id(current()) !== id(repo)) throw Error('Repository changed. Reopen the branch list.')
     }
-    const pick = await pickBranch(repo, git(repo), check, vscode)
-    if (!pick) return
-    check()
-    if (pick.localName) {
+    // Resolve the ref from Git. Never trust a webview-supplied branch name or permissions.
+    const source = git(repo)
+    const changed = Error('Branch changed or in use. Review the branch list and try again.')
+    async function resolve() {
+      const pick = (await branchItems(repo, source)).find(b => b.ref === message.ref)
+      check()
+      if (!pick || pick.commit !== message.commit || pick.current) throw changed
+      return pick
+    }
+    const pick = await resolve()
+    if (message.type === 'deleteBranch') {
+      if (!pick.deletable) throw changed
+      return deleteLocal(repo, source, pick, check, window)
+    }
+    if (pick.group === 'remote') {
       const value = await window.showInputBox({ title: 'Create local branch from ' + pick.name, value: pick.localName,
         validateInput: s => !s.trim() || s.startsWith('-') || s !== s.trim() ? 'Invalid name' : undefined })
-      if (value) {
-        check()
-        await repo.createBranch(value, true, pick.ref)
-        await repo.setBranchUpstream(value, pick.ref)
-      }
-    } else await switchBranch(repo, pick.name)
+      if (!value) return
+      await resolve()
+      await repo.createBranch(value, true, pick.ref)
+      await repo.setBranchUpstream(value, pick.ref)
+    } else if (!await switchBranch(repo, pick.name)) return
+    check()
+    sidebar?.webview.postMessage({ type: 'branchSwitched', root: id(repo) })
   }
 
   async function pullBranches(repo) {
@@ -435,7 +465,8 @@ async function activate(context) {
     sidebar?.webview.postMessage({ type: 'busy', generating: type === 'generate' })
     try {
       if (type === 'agent') return await chooseAgent()
-      if (['branch', 'create', 'compare'].includes(type)) await branch(repo, type)
+      if (type === 'switchBranch' || type === 'deleteBranch') return await branchAction(repo, message)
+      if (type === 'create' || type === 'compare') await branch(repo, type)
       if (['push', 'pull', 'pullAll', 'fetch'].includes(type)) await remote(repo, type)
       if (['discard', 'stage', 'unstage', 'generate'].includes(type) && message.version !== generation)
         throw Error('Changes refreshed. Try again.')
@@ -478,12 +509,15 @@ async function activate(context) {
       view.onDidDispose(() => { if (view === sidebar) sidebar = undefined })
       view.onDidChangeVisibility(refresh)
       view.webview.onDidReceiveMessage(m => {
+        if (view !== sidebar) return
         if (m.type === 'select') {
+          pendingBranches = undefined
           if (!busy && api.repositories.some(r => id(r) === m.root)) selectedRoot = m.root
           return refresh()
         }
         const repo = current()
         if (!repo || m.type === 'ready' || m.root !== id(repo)) return refresh()
+        if (m.type === 'branches') return sendBranches(repo, m.version)
         return action(repo, m).catch(error => report(error, m.type))
       })
       render(view.webview, 'changes')
@@ -690,6 +724,11 @@ async function activate(context) {
         }
         const repo = current()
         if (!repo) throw Error('Open a Git repository first.')
+        if (type === 'branch') {
+          pendingBranches = id(repo)
+          await commands.executeCommand('gitcrab.changes.focus')
+          return refresh()
+        }
         await action(repo, { type })
       } catch (e) { await report(e, type) }
     }))

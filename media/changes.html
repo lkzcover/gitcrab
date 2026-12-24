@@ -10,7 +10,7 @@
 <header>
 <div class="repo line"><span data-icon="repo"></span><select id="repos" aria-label="Repository"></select></div>
 <div class="line branch">
-<button class="flex" id="branch" data-action="branch" title="Switch branch"><span data-icon="branch"></span><strong></strong><span data-icon="down"></span></button>
+<button class="flex" id="branch" aria-controls="branches" title="Switch branch"><span data-icon="branch"></span><strong></strong><span data-icon="down"></span></button>
 <button data-icon="plus" data-action="create" title="Create branch"></button>
 <button data-icon="compare" data-action="compare" title="Compare branch with HEAD"></button>
 </div>
@@ -24,6 +24,25 @@
 <button data-action="push"><span data-icon="push"></span>Push <b id="ahead"></b></button>
 </div>
 </header>
+<section id="branches" hidden aria-label="Branches">
+  <div class="line branch-title">
+    <button id="branchBack" data-icon="back" title="Back to changes (Esc)">Branches</button>
+    <div class="line"><span data-icon="branch"></span><strong id="branchCurrent"></strong></div>
+  </div>
+  <div class="line branch-search">
+    <label class="line search"><span data-icon="search"></span><input id="branchFilter" type="search" placeholder="Search branches…" aria-label="Search branches"></label>
+    <button id="branchMode" data-icon="list" title="Show as list"></button>
+  </div>
+  <div id="branchRows" class="scroll"></div>
+  <div id="branchDetails" hidden>
+    <div aria-live="polite">
+      <div class="line"><span data-icon="branch"></span><strong id="branchName"></strong></div>
+      <div id="branchSubject"></div>
+      <div class="line branch-meta"><code id="branchHash"></code><span id="branchAge"></span><span id="branchSync"></span></div>
+    </div>
+    <button class="primary" id="branchApply"></button>
+  </div>
+</section>
 <section class="compose">
 <div class="message-box">
 <textarea id="message" rows="3" placeholder="Commit message" aria-label="Commit message"></textarea>
@@ -40,5 +59,6 @@
 </details>
 </main>
 <script nonce="{{nonce}}" src="{{media}}/ui.js"></script>
+<script nonce="{{nonce}}" src="{{media}}/branches.js"></script>
 <script nonce="{{nonce}}" src="{{media}}/changes.js"></script>
 </body></html>

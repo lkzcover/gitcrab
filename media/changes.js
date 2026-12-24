@@ -24,11 +24,13 @@ document.addEventListener('pointerdown', dismissPullMenu)
 document.addEventListener('focusin', dismissPullMenu)
 window.addEventListener('blur', () => togglePullMenu(false))
 const post = (type, extra) => vscode.postMessage({ type, root: state.root, version: state.version, ...extra })
+const branches = branchPanel()
 const shortcut = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 $('kbd').textContent = shortcut + ' ↵'
 function buttons() {
   const count = state.files?.filter(f => f.group === 'staged').length
-  for (const node of document.querySelectorAll('button, select')) node.disabled = !!state.busy
+  for (const node of document.querySelectorAll('button:not(#branches button), select')) node.disabled = !!state.busy
+  $('#branches').inert = !!state.busy
   const conflicts = state.files?.some(f => f.group === 'conflicts')
   $('#commit').disabled = state.busy || !count || !input.value.trim() || conflicts
   generate.disabled = state.busy || !state.files?.length || conflicts
@@ -160,6 +162,7 @@ function drawFiles() {
   }
 }
 window.addEventListener('message', ({ data: m }) => {
+  if (m.type === 'branches' || m.type === 'branchSwitched') return branches.receive(m)
   if (m.type === 'pushCount') {
     if (m.version === state.version) $('#ahead').textContent = m.ahead || ''
     return
@@ -180,10 +183,13 @@ window.addEventListener('message', ({ data: m }) => {
     vscode.setState({ drafts })
   }
   if (m.type === 'state') {
-    if (state.root !== m.root) togglePullMenu(false)
+    if (state.root !== m.root) {
+      togglePullMenu(false)
+      branches.close()
+    }
     $('main').hidden = !m.root
     $('#empty').hidden = !!m.root
-    if (!m.root) { $('#empty').textContent = 'Open a folder with a Git repository.'; return }
+    if (!m.root) { state = m; $('#empty').textContent = 'Open a folder with a Git repository.'; return }
     if (state.root !== m.root) {
       input.value = drafts[m.root] || ''
       $('#recent').replaceChildren()
@@ -202,6 +208,7 @@ window.addEventListener('message', ({ data: m }) => {
     $('#branch').title = 'Switch branch · ' + m.branch
     $('#behind').textContent = m.behind || ''
     drawFiles()
+    branches.update()
   }
   if (m.type === 'recent') {
     $('#recent').replaceChildren()

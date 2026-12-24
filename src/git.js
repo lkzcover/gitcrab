@@ -40,14 +40,14 @@ function reader(binary, root) {
   async function readBranches(refs, details) {
     const format = '%(refname)%00%(objectname)%00%(HEAD)%00%(upstream:remotename)%00' +
       '%(upstream:remoteref)%00%(if)%(worktreepath)%(then)1%(end)%00%(symref)' +
-      (details ? '%00%(upstream)%00%(upstream:track,nobracket)%00%(committerdate:relative)%00%(subject)' : '')
+      (details ? '%00%(upstream)%00%(upstream:track,nobracket)%00%(committerdate:unix)%00%(subject)' : '')
     // The upstream tracking status contains localized words such as "ahead" and "gone".
     const output = await run(['for-each-ref', '--format=' + format, ...refs], { LC_ALL: 'C' })
     return output.split('\n').filter(Boolean).map(line => {
-      const [ref, commit, head, remote, upstream, checkedOut, symbolic, tracking, track, age, subject] = line.split('\0')
+      const [ref, commit, head, remote, upstream, checkedOut, symbolic, tracking, track, time, subject] = line.split('\0')
       const branch = { ref, name: ref.replace(/^refs\/(heads|remotes)\//, ''), commit, current: head === '*',
         remote, upstream, checkedOut: !!checkedOut, symbolic: !!symbolic }
-      if (details) Object.assign(branch, { tracking, track, age, subject })
+      if (details) Object.assign(branch, { tracking, track, date: Number(time) * 1000, subject })
       return branch
     })
   }

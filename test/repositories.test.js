@@ -302,25 +302,22 @@ test('Commit applies confirmed author settings only to the selected repository',
   assert.equal(local.get('user.email'), 'new@example.org')
 })
 
-function nextPicker(vscode) {
-  vscode.ThemeIcon = class { constructor(id) { this.id = id } }
-  vscode.QuickPickItemKind = { Separator: -1 }
-  return new Promise(resolve => {
-    vscode.window.createQuickPick = () => ({
-      value: '', shows: 0,
-      onDidHide(fn) { this.hide = fn },
-      onDidAccept(fn) { this.accept = fn },
-      onDidTriggerItemButton(fn) { this.trigger = fn },
-      show() { this.shows++; resolve(this) },
-      dispose() { this.disposed = true },
-      find(name) { return this.items.find(i => i.label === name) },
-      remove(item) { return this.trigger({ item, button: item.buttons[0] }) },
-      choose(item) { this.selectedItems = [item]; this.accept() }
-    })
-  })
+async function loadBranches(sidebar, state) {
+  const { root, version } = state()
+  await sidebar.send({ type: 'branches', root, version })
+  const response = sidebar.messages.findLast(m => m.type === 'branches')
+  assert.equal(response.root, root)
+  assert.equal(response.version, version)
+  assert.equal(response.error, undefined)
+  return response.rows
 }
 
-test('branch picker groups tracking, unlinked, remote-only and gone branches and keeps the filter after deletion', async t => {
+function branchRequest(state, type, { ref, commit }) {
+  const { root, version } = state()
+  return { type, root, version, ref, commit }
+}
+
+test('branch picker groups tracking, unlinked, remote-only and gone branches and validates actions against Git', async t => {
   const { root, git } = fixture()
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   git('remote', 'add', 'origin', '.')
@@ -334,7 +331,7 @@ test('branch picker groups tracking, unlinked, remote-only and gone branches and
   git('update-ref', '-d', 'refs/remotes/origin/gone')
   git('branch', 'scratch')
   const calls = []
-  const { commands, vscode } = await setup(t, [root], {
+  const { sidebar, state, commands, vscode } = await setup(t, [root], {
     state: { remotes: [{ name: 'origin' }] },
     deleteBranch(name, force) {
       calls.push([name, force])
@@ -343,46 +340,50 @@ test('branch picker groups tracking, unlinked, remote-only and gone branches and
     createBranch(...args) { calls.push(args) },
     setBranchUpstream(...args) { calls.push(args) }
   })
-  const shown = nextPicker(vscode)
-  const done = commands['gitcrab.branch']()
-  const picker = await shown
-  assert.deepEqual(picker.items.filter(i => i.kind === -1).map(i => i.label),
-    ['Local (4)', 'Remote only (1)', 'Upstream gone (1)'])
-  assert.match(picker.items[1].description, /Current · origin · ↑3/)
-  assert.match(picker.find('review').description, /origin\/release · Synced/)
-  assert.match(picker.find('scratch').description, /Local only/)
-  assert.match(picker.find('old/topic').description, /Upstream gone/)
-  assert.match(picker.find('feat/timeline').description, /origin\/feat\/timeline · Unlinked/)
-  assert.match(picker.find('feat/timeline').detail, /Render timeline/)
-  assert.equal(picker.find('old/topic').buttons[0].iconPath.id, 'trash')
-  assert.equal(picker.find('main').buttons, undefined)
-  assert.equal(picker.find('origin/feature/remote').buttons, undefined)
-  assert.ok(picker.keepScrollPosition)
-  picker.value = 'timeline'
-  const item = picker.find('feat/timeline')
+  vscode.commands.executeCommand = command => assert.equal(command, 'gitcrab.changes.focus')
+  await commands['gitcrab.branch']()
+  assert.ok(state().showBranches)
+  let rows = await loadBranches(sidebar, state)
+  const find = name => rows.find(b => b.name === name)
+  assert.deepEqual(['local', 'remote', 'gone'].map(g => rows.filter(b => b.group === g).length), [4, 1, 1])
+  assert.ok(find('main').current)
+  assert.equal(find('main').ahead, 3)
+  assert.equal(find('review').tracking, 'refs/remotes/origin/release')
+  assert.equal(find('scratch').tracking, '')
+  assert.equal(find('old/topic').group, 'gone')
+  assert.deepEqual(find('feat/timeline').unlinked, ['origin'])
+  assert.match(find('feat/timeline').subject, /Render timeline/)
+  assert.ok(find('old/topic').deletable)
+  assert.ok(!find('main').deletable)
+  assert.ok(!find('origin/feature/remote').deletable)
+  const errors = []
+  vscode.window.showErrorMessage = message => errors.push(message)
+  vscode.window.showWarningMessage = assert.fail
+  for (const b of [find('main'), find('origin/feature/remote'), { ...find('scratch'), commit: 'stale' }]) {
+    await sidebar.send({ ...branchRequest(state, 'deleteBranch', b), deletable: true })
+  }
+  assert.equal(errors.length, 3)
+  assert.ok(errors.every(e => e.includes('Branch changed')))
+  const remove = () => sidebar.send(branchRequest(state, 'deleteBranch', find('feat/timeline')))
   vscode.window.showWarningMessage = () => undefined
-  await picker.remove(item)
+  await remove()
   assert.deepEqual(calls, [])
   vscode.window.showWarningMessage = (message, opts, label) => {
     assert.match(message, /feat\/timeline/)
     assert.ok(opts.modal && opts.detail.includes(root))
-    assert.equal(picker.enabled, false)
-    picker.hide()
-    picker.choose(picker.find('main'))
+    assert.equal(sidebar.messages.at(-1).type, 'busy')
     return label
   }
-  await picker.remove(picker.find('feat/timeline'))
+  await remove()
   assert.deepEqual(calls, [['feat/timeline', false]])
-  assert.equal(picker.shows, 2)
-  assert.equal(picker.value, 'timeline')
-  assert.equal(picker.enabled, true)
-  assert.equal(picker.find('feat/timeline'), undefined)
-  assert.ok(picker.find('origin/feat/timeline'))
-  assert.ok(picker.find('Remote only (2)'))
+  assert.equal(state().showBranches, false)
+  rows = await loadBranches(sidebar, state)
+  assert.equal(find('feat/timeline'), undefined)
+  assert.equal(find('origin/feat/timeline').group, 'remote')
+  assert.equal(rows.filter(b => b.group === 'remote').length, 2)
   vscode.window.showInputBox = opts => opts.value
-  picker.choose(picker.find('origin/feat/timeline'))
-  await done
-  assert.ok(picker.disposed)
+  await sidebar.send(branchRequest(state, 'switchBranch', find('origin/feat/timeline')))
+  assert.ok(sidebar.messages.some(m => m.type === 'branchSwitched' && m.root === state().root))
   assert.deepEqual(calls.slice(1), [['feat/timeline', true, 'refs/remotes/origin/feat/timeline'],
     ['feat/timeline', 'refs/remotes/origin/feat/timeline']])
 })
@@ -393,13 +394,12 @@ test('branch picker requires a second confirmation for unmerged commits and rech
   const tip = git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'Unmerged')
   git('branch', 'wip', tip)
   const deletes = [], errors = []
-  const { commands, vscode } = await setup(t, [root], {
+  const { sidebar, state, commands, vscode } = await setup(t, [root], {
     deleteBranch(...args) { deletes.push(args) }
   })
   vscode.window.showErrorMessage = text => errors.push(text)
-  const shown = nextPicker(vscode)
-  const done = commands['gitcrab.branch']()
-  const picker = await shown
+  const wip = (await loadBranches(sidebar, state)).find(b => b.name === 'wip')
+  const remove = () => sidebar.send(branchRequest(state, 'deleteBranch', wip))
   const warnings = []
   let confirm
   vscode.window.showWarningMessage = (message, opts, label) => {
@@ -409,42 +409,37 @@ test('branch picker requires a second confirmation for unmerged commits and rech
     assert.ok(opts.detail.includes(tip.slice(0, 12)))
     return confirm?.(label)
   }
-  await picker.remove(picker.find('wip'))
+  await remove()
   assert.match(warnings[1], /not fully merged into HEAD/)
   assert.deepEqual(deletes, [])
   confirm = label => label
-  await picker.remove(picker.find('wip'))
+  await remove()
   assert.deepEqual(deletes, [['wip', true]])
   confirm = label => {
     git('branch', '-f', 'wip', 'HEAD')
     return label
   }
-  await picker.remove(picker.find('wip'))
-  await done
+  await remove()
   assert.deepEqual(deletes, [['wip', true]])
   assert.match(errors[0], /Branch changed/)
-  assert.ok(picker.disposed)
 })
 
 test('branch deletion stops if a worktree takes the branch or the repository closes during confirmation', async t => {
   const { root, git } = fixture()
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const roots = [root], errors = []
-  const { commands, vscode } = await setup(t, roots, { deleteBranch: assert.fail, checkout: assert.fail })
+  const { sidebar, state, commands, vscode } = await setup(t, roots, { deleteBranch: assert.fail, checkout: assert.fail })
   vscode.window.showErrorMessage = text => errors.push(text)
   for (const name of ['linked', 'closed']) {
     git('branch', name)
-    const shown = nextPicker(vscode)
-    const done = commands['gitcrab.branch']()
-    const picker = await shown
+    const item = (await loadBranches(sidebar, state)).find(b => b.name === name)
     vscode.window.showWarningMessage = (message, opts, label) => {
       if (name === 'linked') git('worktree', 'add', '-q', path.join(root, 'other'), name)
       else roots.pop()
       return label
     }
-    await picker.remove(picker.find(name))
-    await done
-    assert.ok(picker.disposed)
+    await sidebar.send(branchRequest(state, 'deleteBranch', item))
+
   }
   assert.match(errors[0], /Branch changed or in use/)
   assert.match(errors[1], /Repository changed/)
@@ -471,31 +466,26 @@ test('branch switching checks live and missing worktrees of the selected nested 
   }
   vscode.window.showWarningMessage = (message, options) => warnings.push(options.detail)
   async function choose() {
-    const shown = nextPicker(vscode)
-    const done = commands['gitcrab.branch']()
-    const picker = await shown
-    assert.match(picker.items[1].description, /^Current/)
-    const item = picker.find(branch)
-    picker.choose(item)
-    await done
+    const item = (await loadBranches(sidebar, state)).find(b => b.name === branch)
+    await sidebar.send(branchRequest(state, 'switchBranch', item))
     return item
   }
   let item = await choose()
-  assert.match(item.description, /^In another worktree/)
-  assert.equal(item.buttons, undefined)
-  assert.equal(item.detail, tree)
+  assert.ok(!item.worktree.prunable)
+  assert.ok(!item.deletable)
+  assert.equal(item.worktree.path, tree)
   assert.deepEqual(opened, [['vscode.openFolder', tree, true]])
   fs.rmSync(tree, { recursive: true })
   item = await choose()
-  assert.match(item.description, /^Missing worktree/)
-  assert.equal(item.buttons, undefined)
+  assert.ok(item.worktree.prunable)
+  assert.ok(!item.deletable)
   assert.ok(warnings[0].includes(nested) && warnings[0].includes(tree))
   assert.match(warnings[0], /git worktree prune --dry-run --verbose/)
   assert.deepEqual(checkouts, [])
   assert.match(git('-C', nested, 'worktree', 'list', '--porcelain'), /prunable/)
   git('-C', nested, 'worktree', 'prune')
   item = await choose()
-  assert.equal(item.buttons[0].tooltip, 'Delete local branch')
+  assert.ok(item.deletable)
   assert.deepEqual(checkouts, [[nested, branch]])
 })
 

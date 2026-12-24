@@ -87,6 +87,55 @@ summary { padding:9px 13px }
 .recent:first-child i { background:var(--purple) }
 .recent:not(:last-child) i::after { content:''; position:absolute; top:6px; left:1px; height:20px; width:2px; background:var(--line) }
 .wide { color:var(--accent); justify-content:center; margin:5px 0; height:32px }
+.browsing { display:flex; flex-direction:column; height:100vh }
+.browsing > :not(header,#branches),.browsing header > :not(.repo) { display:none }
+.browsing header { padding-bottom:5px }
+#branches { display:flex; flex-direction:column; flex:1; min-height:0; --gold:var(--vscode-gitDecoration-modifiedResourceForeground, #d9a350) }
+.branch-title { justify-content:space-between; padding:6px 13px 0 7px }
+.branch-title .line { min-width:0; color:var(--purple); font-size:.94em }
+#branchBack { flex-shrink:0; font-size:1.07em; font-weight:600 }
+.branch-search { padding:8px 10px 10px }
+.branch-search .search { min-width:0; border:1px solid var(--line) }
+#branchRows { min-height:0; flex:1; overflow-anchor:none }
+#branchRows .branch-group { width:100%; padding:0 6px; min-height:32px; border-radius:0; color:inherit }
+#branchRows .branch-group .badge { color:var(--muted); font-weight:500 }
+.branch-group.local svg:nth-child(2),#branchDetails .line svg { color:var(--purple) }
+.branch-group.cloud svg:nth-child(2),#branches .behind { color:var(--accent) }
+.branch-group.gone svg:nth-child(2),#branches small.gone svg,#branchSync.gone { color:var(--gold) }
+.branch-group-body { padding:1px 6px 4px }
+#branchRows .folder { padding-left:1px; min-height:26px }
+#branchRows .children { margin-left:9px; padding-left:9px }
+.branch-row { gap:0; padding-right:2px; border-radius:4px }
+.branch-row:hover { background:var(--hover) }
+.branch-row:has([aria-pressed=true]) { background:var(--vscode-list-inactiveSelectionBackground,color-mix(in srgb,var(--accent) 17%,transparent)); box-shadow:inset 2px 0 var(--vscode-focusBorder,var(--accent)) }
+.branch-row .branch-pick,.branch-row .branch-pick:hover:not(:disabled) { padding:3px 2px 3px 8px; min-height:26px; background:none }
+.branch-pick>svg { width:15px; color:var(--muted) }
+.branch-pick[aria-current],.branch-pick[aria-current]>svg { color:var(--purple); font-weight:600 }
+.branch-pick small { gap:4px; max-width:43%; font-size:.89em; font-weight:400 }
+.branch-pick small span { overflow:hidden; text-overflow:ellipsis }
+.branch-pick small svg { width:13px; height:13px }
+.branch-pick :is(.behind,.ahead) { flex-shrink:0; font-size:.92em; font-weight:600 }
+#branches .ahead { color:var(--green) }
+.branch-row button + button { width:26px; flex-shrink:0; justify-content:center; color:var(--muted) }
+.branch-row button + button svg { width:14px }
+.branch-row button + button:is(:hover,:focus-visible) { color:var(--vscode-errorForeground) }
+#branchDetails { border-top:1px solid var(--line); padding:10px 12px 11px; background:var(--vscode-editorWidget-background); max-height:45%; overflow:auto }
+#branchSubject { margin:5px 0 3px; font-size:.94em; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere }
+.branch-meta { color:var(--muted); font-size:.9em; flex-wrap:wrap }
+#branchHash { font-family:var(--vscode-editor-font-family) }
+#branchSync { margin-left:auto; overflow-wrap:anywhere }
+#branchApply { margin-top:9px }
+@media(max-width:265px) {
+  #branchRows .children { margin-left:5px; padding-left:4px }
+  .branch-pick small span { display:none }
+  .branch-pick { gap:4px }
+}
+@media(max-height:420px) {
+  .branch-search { padding-block:4px }
+  #branchDetails { padding:5px 9px }
+  #branchSubject { -webkit-line-clamp:1 }
+  #branchRows { min-height:52px }
+}
 .graph { height:100vh; display:flex; flex-direction:column; background:var(--vscode-editor-background) }
 .graph header { padding:12px 15px; border-bottom:1px solid var(--line); gap:10px; flex-wrap:wrap }
 .graph header > span { color:var(--purple) }
